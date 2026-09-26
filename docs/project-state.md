@@ -1,6 +1,6 @@
 # 项目状态(project-state)
 
-> **每次开发会话:开场先读我,收工必更新我。** 最后更新:2026-09-13
+> **每次开发会话:开场先读我,收工必更新我。** 最后更新:2026-09-26
 
 ## 一句话现状
 
@@ -30,8 +30,9 @@
 
 ## 下一步(按序)
 
-1. **用户在云服务器上实际部署**:按 `docs/deploy.md` 操作(推荐路线 A:服务器 clone + compose build;服务器没配 GitHub 凭据则走路线 B 镜像搬运);部署后浏览器开 `http://服务器IP:8090` 输口令验证
-2. 可选项:内容型 RAG(术语/课程知识库接入 Agent)、周一盘中自然观察项继续有效、公网+有域名时按 deploy.md 加 Caddy HTTPS、未来版本方向见 architecture.md §10
+1. **独立自动化测试项目建设(用户已启动)**:勘察报告已完成 → `TEST_ANALYSIS.md`(2026-09-26,零代码改动,纯读源码)。要点:无数据库(JSON 文件,测试隔离靠 DATA_DIR)、无用户体系、141 单测全在 vitest 纯函数层、无 HTTP 集成测试/前端测试/E2E/CI。报告 §14 结论:第一条用例测 `POST /api/orders` 买入成功链路(含 DATA_DIR 落库断言)。待用户确认后另起测试项目(Pytest+requests / Playwright / Locust,均置于业务仓库之外或独立目录)
+2. 用户在云服务器上实际部署:按 `docs/deploy.md` 操作(推荐路线 A:服务器 clone + compose build;服务器没配 GitHub 凭据则走路线 B 镜像搬运);部署后浏览器开 `http://服务器IP:8090` 输口令验证
+3. 可选项:内容型 RAG(术语/课程知识库接入 Agent)、周一盘中自然观察项继续有效、公网+有域名时按 deploy.md 加 Caddy HTTPS、未来版本方向见 architecture.md §10
 
 > AI 功能文件:server/src/ai/*.{indicators,llm,tools,prompts,schemas,context,agent}.js + web/src/components/AiChat.vue + 3 条 /api/ai/* 路由;spec:docs/superpowers/specs/2026-09-02-ai-investment-agent-design.md;验收脚本:node server/scripts/ai-verify.mjs
 > 用户配置:`~/.stock-learning/ai.json`(已配 glm-5.3-flash,按量付费已充值;Coding Plan 额度官方限制仅编程工具可用,不适用本应用)
@@ -91,3 +92,4 @@
 - 2026-09-09:用户嫌"AI 教练"名字难听 → **全站更名「AI Investment Agent」**(与 spec 文档一致):前端浮动按钮/抽屉标题/欢迎语/未配置指引、系统提示词人设(【教练风格】同步改叫【表达风格】,行为不变)、README/deploy.md/api.js/index.js 注释;web dist 已重建。历史日志与 spec 中的旧称保留(如实记录当时状态)
 - 2026-09-10:用户目标升级为"打磨成可写进 AI Agent 实习简历的项目"→ 先做完整审计(架构/Agent 流程/Tool Calling/Evaluation 缺口/简历视角评价/P0-P2 路线,含"明确不加 MCP/LangGraph/Redis/向量 RAG"的判断),用户选定 P0-1 → 落地离线评估体系并跑出首份真实基线(见"已完成"对应条目)。审计报告结论:核心质量近满分,短板是"效果不可证明"与 Observability。**P0 剩余**:Trace/JSONL 日志(P0-2)、CI(P0-3);P1:Facts 数字溯源核验、会话隔离、Token 统计、API 文档
 - 2026-09-13:GitHub 仓库门面审计与修复(用户视角:README 简陋/无截图/无架构图/配置乱/commit 乱/跑不起来/AI 代码未整理)。**审计结论**:commit 历史规整无需修、密钥零泄露(ai.json 仓库外/.env 忽略/启动.bat 未入库)、可跑性实测通过(PORT=8091 临时实例冒烟);真问题三个已修:①README 停在 v1 视角 → 全面重写(项目定位含 AI+评估、5 张界面截图、mermaid 架构图、npm/双击双路径快速开始、测试与评估节);②零截图 → Edge CDP 截图脚本(先播种 localStorage guide-tour-done 防新手引导弹窗遮挡;AiChat 加 #ai 深链接直开抽屉)产出 docs/screenshots/ 5 张(1440x900,已目测验证数据真实);③根目录 agent需求.md 原始讨论稿入库 → git mv 归档 docs/superpowers/。小修:.env.example 残留旧称"AI 教练"→AI Investment Agent。**坑**:Edge 无头 --screenshot 相对路径按自身 CWD 解析须绝对路径;全新 profile 无 localStorage 标记致引导弹窗盖屏,改走 CDP(--remote-debugging-port + Node 22 原生 WebSocket)先播种再截图
+- 2026-09-26:用户启动"独立自动化测试项目"建设 → 本会话做**测试开发前项目勘察**(只读,零代码改动):全量扫源码(路由 index.js / 引擎 / store / market / service / AI 七件套 / 前端四页组件 / evals / 脚本 / 配置),产出 `TEST_ANALYSIS.md`(14 章:API 清单 20 条全部源码确认、JSON 数据结构、买卖+行情流程、Agent 10 工具与防编造闸门机制、P0-P2 测试范围、pytest/Playwright/Locust/AI Eval 建议、限制 11 条、第一条用例=POST /api/orders 买入链路)。project-state 下一步改为测试项目建设优先
