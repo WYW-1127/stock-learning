@@ -1,10 +1,10 @@
 # 项目状态(project-state)
 
-> **每次开发会话:开场先读我,收工必更新我。** 最后更新:2026-09-26
+> **每次开发会话:开场先读我,收工必更新我。** 最后更新:2026-12-19
 
 ## 一句话现状
 
-**AI Investment Agent 全部完成并真机验收通过**(glm-5.3-flash,七场景 S1–S7 全过)。项目 v1 + AI 功能交付。**AI 已改 SSE 流式输出**(思考过程实时显示,质量优先,单次分析约 40-90s)。**2026-09-04:已 Docker 化 + Basic Auth 口令保护,具备云服务器公网部署能力**(docs/deploy.md,待用户实际部署)。**2026-09-09:AI 纳入基本面并更名「AI Investment Agent」**。**2026-09-10:建成 Agent 离线评估体系并跑出首份真实基线**(29 例/31 轮,docs/evaluation.md,Intent 100%/幻觉风险 0%)。
+**AI Investment Agent 全部完成并真机验收通过**(glm-5.3-flash,七场景 S1–S7 全过)。项目 v1 + AI 功能交付。**AI 已改 SSE 流式输出**(思考过程实时显示,质量优先,单次分析约 40-90s)。**2026-09-04:已 Docker 化 + Basic Auth 口令保护,具备云服务器公网部署能力**(docs/deploy.md,待用户实际部署)。**2026-09-09:AI 纳入基本面并更名「AI Investment Agent」**。**2026-09-10:建成 Agent 离线评估体系并跑出首份真实基线**(29 例/31 轮,docs/evaluation.md,Intent 100%/幻觉风险 0%)。**2026-12-19:AI Key 支持页面可视化配置**(⚙设置面板/验证连接/保存即生效/Docker 持久化),单测 141→164。
 
 ## 已完成
 
@@ -28,6 +28,8 @@
 
 - [x] **Agent 离线评估体系 + 首份真实基线(2026-09-10,P0-1)**:项目审计(简历视角)后落地。①`server/evals/`:cases.json 29 例/31 轮(全 intent 覆盖+实体变体[全名/拼音 byd/纯代码 600519]+未持仓卖出+零工具纯问答+不存在股票+下单安全边界+多轮防过期重查)、fixture/ 预置持仓状态(平安银行 3000 股两批+比亚迪 100 股+三笔带理由流水)、scoring.mjs 评分纯函数(单轮断言+15 项指标聚合+markdown 渲染,13 单测)、run.mjs runner(**零侵入**复用 runAgent 的 onEvent 收集实际行为;DATA_DIR 隔离;每用例前清 chat.json 实现用例间隔离;__resetThrottleForTest 复位节流;--only/--resume 断点续跑;jsonl 增量落盘)。②**首份基线**(reports/run-2026-09-10-06-34-summary.md):Intent 100%/Decision 100%/实体 96.6%/宽松工具选择 89.7%/严格 44.8%/未查先答(幻觉风险)0%/无效调用 0%/执行错误 1.3%/平均 4.87 工具 2.87 LLM 轮/延迟 74.4s·p95 164s。③**行为发现**:严格口径低全因"多调白名单外工具"(买入查账户/止盈查流水,教练视角合理但超预设白名单;无一例漏调必选工具);真缺陷两处——无意义输入被发散成 8 工具调用、多轮第二问重复 search_stock 未沿用已解析实体;RA-001 全持仓问题把 symbol 绑到风险最高一只(口径争议)。④runner 修一 bug:buildActual 漏传 toolNames 致首跑对空工具集评分。文档:docs/evaluation.md(指标定义/口径局限/跑法/真实性纪律/基线解读);.gitignore 加 fixture/chat.json;package.json 加 eval 脚本;141 单测全绿
 
+- [x] **AI Key 页面可视化配置(2026-12-19)**:用户提需求"情况 A 下别人用项目,页面上就能配 AI(参考开源惯例)"。①llm.js 扩展:saveAiConfig/clearAiConfig(写删 ~/.stock-learning/ai.json,tmp+rename 原子写,保存后 _fileCache 失效**无需重启立即生效**)、configSource(env/file/null)、keyTail(仅末 4 位掩码,短 Key 全掩码)、verifyKey(一次最小真实调用封顶 256 token,401/429/1113 余额分别人话映射,不走退避重试,10s 节流)、MODEL_PRESETS 白名单三档、`AI_CONFIG_PATH` 环境变量可重定向配置路径(测试隔离/Docker 持久化两用)。②index.js 4 条路由:GET /api/ai/status 扩展(source/keyTail)、POST /api/ai/config(env 已配置时拒绝)、POST /api/ai/config/verify、DELETE /api/ai/config,全部在 Basic Auth 保护内,密钥永不回传只回掩码。③AiChat.vue 设置视图:未配置指引加"立即配置"按钮、⚙/💬 切换、表单(password 不回显+模型下拉+验证连接+保存)、已配置信息卡(模型/Key 尾号/来源)、清除配置(confirm 确认,沿用 clearChat 惯例)。④Dockerfile 默认 `AI_CONFIG_PATH=/data/ai.json` → 容器内页面配置随数据卷持久化(data/ 已 gitignore,密钥不入库红线不破)。⑤23 个新单测(ai-config.test.js,配置路径全部指向临时目录),164 全绿;dist 已重建。**浏览器实测全过**:未配置指引→立即配置→填假 Key 保存(信息卡尾号/来源/模型正确)→验证连接(真实智谱 401→"Key 无效")→清除配置(confirm→回未配置态)。**事故与修复**:首轮冒烟用 DATA_DIR 隔离但配置路径仍指向真实 ~/.stock-learning/ai.json,假 Key **覆盖了用户真实 Key**(尾号 G8F7→已无法恢复)→ 已停实例删假配置,并新增 AI_CONFIG_PATH 隔离重测;用户需到 bigmodel.cn 重新取 Key 配置(正好可用新页面配置功能)。
+
 ## 下一步(按序)
 
 1. **独立自动化测试项目建设(用户已启动)**:勘察报告已完成 → `TEST_ANALYSIS.md`(2026-09-26,零代码改动,纯读源码)。要点:无数据库(JSON 文件,测试隔离靠 DATA_DIR)、无用户体系、141 单测全在 vitest 纯函数层、无 HTTP 集成测试/前端测试/E2E/CI。报告 §14 结论:第一条用例测 `POST /api/orders` 买入成功链路(含 DATA_DIR 落库断言)。待用户确认后另起测试项目(Pytest+requests / Playwright / Locust,均置于业务仓库之外或独立目录)
@@ -42,7 +44,7 @@
 
 ## 待用户事项
 
-- 无
+- **重新配置智谱 API Key**(2026-12-19 冒烟事故:测试假 Key 覆盖了真实 `~/.stock-learning/ai.json`,原 Key 本地已不可恢复):到 [bigmodel.cn](https://bigmodel.cn) 控制台查看/重建 Key → 打开网页 AI 抽屉 ⚙ 设置 → 粘贴保存即可(正好用上新的页面配置功能)
 
 ## 关键信息速查
 
@@ -93,3 +95,4 @@
 - 2026-09-10:用户目标升级为"打磨成可写进 AI Agent 实习简历的项目"→ 先做完整审计(架构/Agent 流程/Tool Calling/Evaluation 缺口/简历视角评价/P0-P2 路线,含"明确不加 MCP/LangGraph/Redis/向量 RAG"的判断),用户选定 P0-1 → 落地离线评估体系并跑出首份真实基线(见"已完成"对应条目)。审计报告结论:核心质量近满分,短板是"效果不可证明"与 Observability。**P0 剩余**:Trace/JSONL 日志(P0-2)、CI(P0-3);P1:Facts 数字溯源核验、会话隔离、Token 统计、API 文档
 - 2026-09-13:GitHub 仓库门面审计与修复(用户视角:README 简陋/无截图/无架构图/配置乱/commit 乱/跑不起来/AI 代码未整理)。**审计结论**:commit 历史规整无需修、密钥零泄露(ai.json 仓库外/.env 忽略/启动.bat 未入库)、可跑性实测通过(PORT=8091 临时实例冒烟);真问题三个已修:①README 停在 v1 视角 → 全面重写(项目定位含 AI+评估、5 张界面截图、mermaid 架构图、npm/双击双路径快速开始、测试与评估节);②零截图 → Edge CDP 截图脚本(先播种 localStorage guide-tour-done 防新手引导弹窗遮挡;AiChat 加 #ai 深链接直开抽屉)产出 docs/screenshots/ 5 张(1440x900,已目测验证数据真实);③根目录 agent需求.md 原始讨论稿入库 → git mv 归档 docs/superpowers/。小修:.env.example 残留旧称"AI 教练"→AI Investment Agent。**坑**:Edge 无头 --screenshot 相对路径按自身 CWD 解析须绝对路径;全新 profile 无 localStorage 标记致引导弹窗盖屏,改走 CDP(--remote-debugging-port + Node 22 原生 WebSocket)先播种再截图
 - 2026-09-26:用户启动"独立自动化测试项目"建设 → 本会话做**测试开发前项目勘察**(只读,零代码改动):全量扫源码(路由 index.js / 引擎 / store / market / service / AI 七件套 / 前端四页组件 / evals / 脚本 / 配置),产出 `TEST_ANALYSIS.md`(14 章:API 清单 20 条全部源码确认、JSON 数据结构、买卖+行情流程、Agent 10 工具与防编造闸门机制、P0-P2 测试范围、pytest/Playwright/Locust/AI Eval 建议、限制 11 条、第一条用例=POST /api/orders 买入链路)。project-state 下一步改为测试项目建设优先
+- 2026-12-19:用户要求"情况 A 下别人用项目时,页面上就能配 AI(参考开源)"→ **AI Key 页面可视化配置**落地(brainstorming 短设计→用户确认→TDD):llm.js 配置读写层(save/clear/verify/source/keyTail/AI_CONFIG_PATH 重定向,保存即生效无需重启)+ 4 条路由 + AiChat.vue ⚙ 设置面板 + Dockerfile 默认配置入 /data 卷;23 新单测 164 全绿,dist 重建,浏览器实测四链路全过(指引/保存/真机验证 401 映射/清除)。**事故如实记录**:首轮冒烟未隔离配置路径,假 Key 覆盖用户真实 Key(G8F7),无法恢复,已删假配置并补 AI_CONFIG_PATH 隔离机制;用户需重新取 Key(见待用户事项)

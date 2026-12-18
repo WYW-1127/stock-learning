@@ -88,6 +88,8 @@ docker compose up -d        # 镜像已在本地,不会再 build,秒起
 
 `.env` 已被 .gitignore 忽略,**严禁提交仓库或发给别人**(密钥红线)。
 
+**AI 配置两种方式(二选一)**:① 在网页 AI 抽屉 ⚙ 设置里粘贴 Key(镜像已默认 `AI_CONFIG_PATH=/data/ai.json`,页面配置写入数据卷,容器重建不丢);② 在 `.env` 填 `ZHIPU_API_KEY`。环境变量优先级高于页面配置,已配置时页面会提示"页面配置不生效"。
+
 ## 日常运维
 
 ```bash

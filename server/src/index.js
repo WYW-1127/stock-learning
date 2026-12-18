@@ -6,7 +6,7 @@ import { market } from './market.js';
 import * as service from './service.js';
 import { summarize, closedTradeRows } from './review.js';
 import { getTerms, listLessons, getLesson } from './content.js';
-import { loadAiConfig, configFilePath } from './ai/llm.js';
+import { loadAiConfig, configFilePath, saveAiConfig, clearAiConfig, verifyKey, configSource, keyTail } from './ai/llm.js';
 import { runAgent } from './ai/agent.js';
 import { clearHistory } from './ai/context.js';
 import { createAuth } from './auth.js';
@@ -141,7 +141,14 @@ app.get('/api/content/terms', wrap(async (req, res) => {
 // ---- AI Investment Agent(自然语言 Agent) ----
 app.get('/api/ai/status', wrap(async (req, res) => {
   const cfg = loadAiConfig();
-  res.json({ ok: true, configured: !!cfg, model: cfg ? cfg.model : null, configPath: configFilePath() });
+  res.json({
+    ok: true,
+    configured: !!cfg,
+    model: cfg ? cfg.model : null,
+    configPath: configFilePath(),
+    source: configSource(),
+    keyTail: cfg ? keyTail() : null, // 仅末 4 位掩码,供页面确认生效的是哪把 Key
+  });
 }));
 
 app.post('/api/ai/chat', wrap(async (req, res) => {
@@ -169,6 +176,24 @@ app.post('/api/ai/chat', wrap(async (req, res) => {
 
 app.delete('/api/ai/chat', wrap(async (req, res) => {
   clearHistory();
+  res.json({ ok: true });
+}));
+
+// ---- AI 页面配置(Basic Auth 全局保护,公网不可匿名写;密钥永不回传,只回掩码) ----
+app.post('/api/ai/config', wrap(async (req, res) => {
+  res.json(saveAiConfig({ apiKey: req.body?.apiKey, model: req.body?.model }));
+}));
+
+app.post('/api/ai/config/verify', wrap(async (req, res) => {
+  res.json(await verifyKey({ apiKey: req.body?.apiKey, model: req.body?.model }));
+}));
+
+app.delete('/api/ai/config', wrap(async (req, res) => {
+  if (configSource() === 'env') {
+    return res.json({ ok: false, reason: 'AI 由环境变量 ZHIPU_API_KEY 配置,页面无法清除;如需移除请修改服务器 .env 后重启服务' });
+  }
+  clearAiConfig();
+  console.log('[ai] config cleared via page');
   res.json({ ok: true });
 }));
 

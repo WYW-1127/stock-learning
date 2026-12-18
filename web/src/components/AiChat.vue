@@ -10,8 +10,16 @@ const open = ref(false);
 const input = ref('');
 const sending = ref(false);
 const messages = ref([]); // {role:'user'|'assistant', text, reply?, streaming?, reasoning?, tools?, thinkOpen?, thinkSecs?}
-const status = ref({ configured: true, configPath: '', model: null });
+const status = ref({ configured: true, configPath: '', model: null, source: null, keyTail: null });
 const listEl = ref(null);
+
+// ---- 页面配置 AI(设置视图:粘贴 Key + 选模型 + 验证连接,保存即生效) ----
+const view = ref('chat'); // 抽屉内视图:chat 聊天 | settings 配置
+const editing = ref(false); // 已配置状态下是否展开表单(更换 Key/换模型)
+const form = ref({ apiKey: '', model: 'glm-5.3-flash' });
+const settingBusy = ref(false);
+const verifying = ref(false);
+const setMsg = ref(null); // { type:'ok'|'err', text }
 
 const CONF_LABEL = { high: '高', medium: '中', low: '低' };
 const DECISION_LABEL = {
@@ -42,6 +50,64 @@ async function loadStatus() {
     const r = await api.aiStatus();
     status.value = r;
   } catch {}
+}
+
+function openSettings() {
+  view.value = 'settings';
+  editing.value = !status.value.configured;
+  form.value.apiKey = '';
+  setMsg.value = null;
+}
+
+async function saveConfig() {
+  if (settingBusy.value) return;
+  settingBusy.value = true;
+  setMsg.value = null;
+  try {
+    const r = await api.aiSaveConfig({ apiKey: form.value.apiKey, model: form.value.model });
+    if (r.ok) {
+      setMsg.value = { type: 'ok', text: '✓ 已保存并立即生效,开始提问吧' };
+      editing.value = false;
+      form.value.apiKey = '';
+      await loadStatus();
+    } else {
+      setMsg.value = { type: 'err', text: r.reason || '保存失败' };
+    }
+  } catch {
+    setMsg.value = { type: 'err', text: '网络异常,请稍后再试' };
+  } finally {
+    settingBusy.value = false;
+  }
+}
+
+async function verifyConfig() {
+  if (verifying.value) return;
+  verifying.value = true;
+  setMsg.value = null;
+  try {
+    const body = { model: form.value.model };
+    if (form.value.apiKey.trim()) body.apiKey = form.value.apiKey.trim(); // 未填则验证已保存的 Key
+    const r = await api.aiVerifyConfig(body);
+    setMsg.value = r.ok
+      ? { type: 'ok', text: `✓ 连接成功,${r.model} 可用` }
+      : { type: 'err', text: r.reason || '验证失败' };
+  } catch {
+    setMsg.value = { type: 'err', text: '网络异常,请稍后再试' };
+  } finally {
+    verifying.value = false;
+  }
+}
+
+async function clearConfig() {
+  if (!confirm('确定清除 AI 配置?清除后 AI 功能将不可用。')) return;
+  const r = await api.aiClearConfig().catch(() => null);
+  if (r?.ok) {
+    await loadStatus();
+    editing.value = true;
+    setMsg.value = { type: 'ok', text: '已清除配置' };
+  } else {
+    setMsg.value = { type: 'err', text: r?.reason || '清除失败' };
+  }
 }
 
 function toggle() {
@@ -148,25 +214,83 @@ onBeforeUnmount(() => window.removeEventListener('ai-ask', onAsk));
           <span class="chat-sub">{{ status.configured ? `模型 ${status.model} · 自主查询你的行情与持仓` : '未配置' }}</span>
         </div>
         <div class="chat-ops">
-          <button v-if="messages.length" class="op" @click="clearChat">清空</button>
+          <button
+            class="op"
+            :title="view === 'settings' ? '返回对话' : 'AI 设置'"
+            @click="view === 'settings' ? (view = 'chat') : openSettings()"
+          >{{ view === 'settings' ? '💬' : '⚙' }}</button>
+          <button v-if="messages.length && view === 'chat'" class="op" @click="clearChat">清空</button>
           <button class="op" @click="toggle">✕</button>
         </div>
       </header>
 
       <!-- 未配置指引 -->
-      <div v-if="!status.configured" class="setup">
-        <p>AI Investment Agent 还没配置。两步启用:</p>
+      <div v-if="view === 'chat' && !status.configured" class="setup">
+        <p>AI Investment Agent 还没配置,一分钟启用:</p>
         <ol>
           <li>到 <a href="https://bigmodel.cn" target="_blank" rel="noopener">bigmodel.cn</a> 注册并创建 API Key(有免费额度)</li>
-          <li>在本机创建文件 <code>{{ status.configPath }}</code>,内容:
-            <pre>{
-  "apiKey": "你的Key",
-  "model": "glm-5.3-flash"
-}</pre>
-            保存后重启服务即可。
-          </li>
+          <li>回来点下面的按钮,粘贴 Key 即可,保存后立即生效</li>
         </ol>
-        <p class="setup-note">Key 只存在你电脑上,不会进入项目仓库。</p>
+        <button class="btn btn-primary setup-btn" @click="openSettings">立即配置</button>
+        <p class="setup-note">
+          Key 只存在你电脑上,不会进入项目仓库。高级方式:手工创建文件
+          <code>{{ status.configPath }}</code>(见 README)。
+        </p>
+      </div>
+
+      <!-- 页面配置 -->
+      <div v-else-if="view === 'settings'" class="settings">
+        <div v-if="status.configured && status.source === 'env'" class="set-env">
+          <p>🔒 AI 由环境变量 <code>ZHIPU_API_KEY</code> 配置(优先级更高),页面配置不会生效。</p>
+          <p class="set-note">
+            当前 Key 尾号 {{ status.keyTail }} · 模型 {{ status.model }}。
+            如需改用页面配置,请移除服务器 .env 中的该变量并重启服务。
+          </p>
+        </div>
+        <template v-else>
+          <div v-if="status.configured" class="set-info">
+            <div class="fact"><i>当前模型</i><b>{{ status.model }}</b></div>
+            <div class="fact"><i>Key 尾号</i><b>{{ status.keyTail }}</b></div>
+            <div class="fact"><i>配置来源</i><b>页面配置(本机文件)</b></div>
+            <div class="set-ops">
+              <button class="btn btn-ghost btn-sm" @click="editing = !editing">
+                {{ editing ? '收起表单' : '更换 Key / 换模型' }}
+              </button>
+              <button class="btn btn-ghost btn-sm set-danger" @click="clearConfig">清除配置</button>
+            </div>
+          </div>
+          <div v-if="!status.configured || editing" class="set-form">
+            <div class="set-row">
+              <label>智谱 API Key(密码框,保存后不再回显)</label>
+              <input
+                v-model="form.apiKey"
+                type="password"
+                placeholder="粘贴 API Key;获取:bigmodel.cn"
+                @keydown.enter="saveConfig"
+              />
+            </div>
+            <div class="set-row">
+              <label>模型</label>
+              <select v-model="form.model">
+                <option value="glm-5.3-flash">glm-5.3-flash · 默认,能力强价格低</option>
+                <option value="glm-4.7-flash">glm-4.7-flash · 免费,高峰限流</option>
+                <option value="glm-5.3">glm-5.3 · 最强</option>
+              </select>
+            </div>
+            <div class="set-ops">
+              <button class="btn btn-ghost btn-sm" :disabled="verifying" @click="verifyConfig">
+                {{ verifying ? '验证中…' : '验证连接' }}
+              </button>
+              <button
+                class="btn btn-primary btn-sm"
+                :disabled="settingBusy || !form.apiKey.trim()"
+                @click="saveConfig"
+              >{{ settingBusy ? '保存中…' : '保存' }}</button>
+            </div>
+            <p class="set-note">验证连接会发送一次极小的真实请求(几厘成本)确认 Key 可用。</p>
+          </div>
+          <div v-if="setMsg" class="set-msg" :class="setMsg.type">{{ setMsg.text }}</div>
+        </template>
       </div>
 
       <div v-else ref="listEl" class="chat-list">
@@ -230,7 +354,7 @@ onBeforeUnmount(() => window.removeEventListener('ai-ask', onAsk));
         </template>
       </div>
 
-      <footer v-if="status.configured" class="chat-foot">
+      <footer v-if="status.configured && view === 'chat'" class="chat-foot">
         <input
           v-model="input"
           type="text"
@@ -278,6 +402,29 @@ onBeforeUnmount(() => window.removeEventListener('ai-ask', onAsk));
 }
 .setup a { color: var(--accent); }
 .setup-note { color: var(--muted); font-size: 12px; }
+.setup-btn { margin-top: 8px; min-height: 38px; }
+/* 页面配置视图 */
+.settings { flex: 1; overflow-y: auto; padding: 20px; font-size: 13px; line-height: 1.8; }
+.set-env { background: var(--amber-tint); border-radius: 10px; padding: 12px 14px; font-size: 12.5px; }
+.set-env code { font-family: var(--font-mono); background: rgba(0, 0, 0, 0.06); border-radius: 4px; padding: 1px 5px; font-size: 11px; }
+.set-info { background: #f7f7f8; border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; font-size: 12px; }
+.set-info .fact { display: flex; align-items: baseline; gap: 8px; margin: 4px 0; }
+.set-info .fact i { font-style: normal; color: var(--muted); flex: 0 0 auto; min-width: 4em; white-space: nowrap; }
+.set-info .fact b { font-family: var(--font-mono); font-weight: 600; word-break: break-all; }
+.set-ops { display: flex; gap: 10px; margin-top: 12px; }
+.btn-sm { min-height: 34px; padding: 0 14px; font-size: 12.5px; }
+.set-danger { color: var(--notice); }
+.set-row { margin-bottom: 14px; }
+.set-row label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.set-row input, .set-row select {
+  width: 100%; height: 40px; border: 1px solid var(--border); border-radius: 10px;
+  padding: 0 12px; font-size: 13px; background: var(--canvas); box-sizing: border-box;
+}
+.set-row input:focus, .set-row select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.set-msg { margin-top: 14px; font-size: 12.5px; }
+.set-msg.ok { color: #52c41a; }
+.set-msg.err { color: var(--notice); }
+.set-note { color: var(--muted); font-size: 11.5px; margin-top: 10px; }
 .chat-list { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .welcome { text-align: left; padding: 12px 6px; }
 .welcome-title { font-weight: 700; margin-bottom: 6px; }

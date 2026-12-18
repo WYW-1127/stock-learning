@@ -13,6 +13,7 @@ FROM node:22-alpine
 ENV NODE_ENV=production \
     TZ=Asia/Shanghai \
     DATA_DIR=/data \
+    AI_CONFIG_PATH=/data/ai.json \
     PORT=8090
 RUN apk add --no-cache tzdata
 WORKDIR /app

@@ -36,6 +36,12 @@ export const api = {
   getLesson: (id) => request(`/api/content/lessons/${id}`),
   // AI Investment Agent
   aiStatus: () => request('/api/ai/status'),
+  // 页面配置:保存/验证/清除(Key 永不回传,状态里只有掩码尾号)
+  aiSaveConfig: (body) =>
+    request('/api/ai/config', { method: 'POST', body: JSON.stringify(body) }),
+  aiVerifyConfig: (body) =>
+    request('/api/ai/config/verify', { method: 'POST', body: JSON.stringify(body) }),
+  aiClearConfig: () => request('/api/ai/config', { method: 'DELETE' }),
   aiChat: (message) =>
     request('/api/ai/chat', { method: 'POST', body: JSON.stringify({ message }) }),
   // 流式版:SSE 逐事件回调(思考增量/工具进度/最终答案),网络异常抛错
