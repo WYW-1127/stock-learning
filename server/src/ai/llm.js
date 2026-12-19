@@ -8,7 +8,6 @@ import path from 'node:path';
 // 配置路径:默认仓库外 ~/.stock-learning/ai.json(密钥不进仓库);AI_CONFIG_PATH 可重定向
 // (用例:多实例/测试隔离不碰真实配置;Docker 中指到 /data 卷,页面配置随数据卷持久化)
 let CONFIG_PATH = process.env.AI_CONFIG_PATH || path.join(os.homedir(), '.stock-learning', 'ai.json');
-const DEFAULT_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
 // GLM-5 系最新(2026-09):glm-5.3-flash 能力对标 Claude Opus 4.8、价格为旗舰 glm-5.3 的 1/10、支持 FC;
 // 思考内容在独立字段,不影响 content 的 JSON 解析。备选:免费 glm-4.7-flash(高峰单轮可达 25s,实测 2026-09-02)/ 最强 glm-5.3(改配置即可)
 const DEFAULT_MODEL = 'glm-5.3-flash';
@@ -18,17 +17,35 @@ const DEFAULT_MODEL = 'glm-5.3-flash';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// 读取配置;返回 null 表示未配置(前端展示配置指引);source 标记生效来源供页面展示
+// 读取配置;返回 null 表示未配置(前端展示配置指引);source/provider 供页面展示
+// baseUrl 解析:env AI_BASE_URL > 文件 baseUrl(旧格式自填代理/自定义端点)> 提供商预设
 export function loadAiConfig() {
   const envKey = process.env.ZHIPU_API_KEY;
-  const apiKey = envKey || readConfigFile().apiKey;
-  if (!apiKey) return null;
+  const file = readConfigFile();
+  if (envKey) {
+    const zhipu = presetOf('zhipu');
+    return {
+      apiKey: envKey,
+      provider: 'zhipu',
+      providerLabel: zhipu.label,
+      source: 'env',
+      baseUrl: process.env.AI_BASE_URL || file.baseUrl || zhipu.baseUrl,
+      model: process.env.AI_MODEL || file.model || DEFAULT_MODEL,
+      reasoningEffort: process.env.AI_REASONING_EFFORT || file.reasoningEffort || null,
+    };
+  }
+  const preset = presetOf(file.provider);
+  const apiKey = typeof file.apiKey === 'string' ? file.apiKey.trim() : '';
+  if (!apiKey && !preset.keyOptional) return null;
+  if (!file.model) return null; // 缺模型名的文件视为未配置完整(手配文件必有 model)
   return {
     apiKey,
-    source: envKey ? 'env' : 'file',
-    baseUrl: process.env.AI_BASE_URL || readConfigFile().baseUrl || DEFAULT_BASE_URL,
-    model: process.env.AI_MODEL || readConfigFile().model || DEFAULT_MODEL,
-    reasoningEffort: process.env.AI_REASONING_EFFORT || readConfigFile().reasoningEffort || null,
+    provider: preset.id,
+    providerLabel: preset.label,
+    source: 'file',
+    baseUrl: process.env.AI_BASE_URL || file.baseUrl || preset.baseUrl,
+    model: file.model,
+    reasoningEffort: file.reasoningEffort || null,
   };
 }
 
@@ -53,13 +70,26 @@ export function __setConfigPathForTest(p) {
   _fileCache = undefined;
 }
 
-// 页面可配置的模型白名单(与 README 文档一致;开放新模型即改这里)
-export const MODEL_PRESETS = ['glm-5.3-flash', 'glm-4.7-flash', 'glm-5.3'];
+// 提供商预设(OpenAI 兼容端点,参考 pi-ai 的 provider 思路,只取 openai-completions 一条协议线)。
+// id/label/baseUrl/modelHint/keyOptional 经 /api/ai/status 下发给前端渲染,前端不再硬编码。
+// 新增提供商 = 这里加一行;modelHint 仅作输入提示,模型名由用户自由填写,verify 连接实际探测。
+export const PROVIDER_PRESETS = [
+  { id: 'zhipu', label: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', modelHint: 'glm-5.3-flash', keyOptional: false },
+  { id: 'moonshot', label: 'Moonshot Kimi', baseUrl: 'https://api.moonshot.cn/v1', modelHint: 'kimi-k2-turbo-preview', keyOptional: false },
+  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', modelHint: 'deepseek-chat', keyOptional: false },
+  { id: 'qwen', label: '阿里 Qwen(百炼)', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', modelHint: 'qwen-plus', keyOptional: false },
+  { id: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', modelHint: 'openai/gpt-4o-mini', keyOptional: false },
+  { id: 'ollama', label: '本地 Ollama', baseUrl: 'http://localhost:11434/v1', modelHint: 'qwen2.5:7b', keyOptional: true },
+  { id: 'custom', label: '自定义 OpenAI 兼容', baseUrl: '', modelHint: '', keyOptional: true },
+];
+
+const presetOf = (id) => PROVIDER_PRESETS.find((p) => p.id === id) || PROVIDER_PRESETS[0];
 
 // 当前配置来源:'env'(环境变量,页面配置不生效)| 'file'(配置文件)| null(未配置)
 export function configSource() {
   if (process.env.ZHIPU_API_KEY) return 'env';
-  return readConfigFile().apiKey ? 'file' : null;
+  const f = readConfigFile();
+  return (typeof f.apiKey === 'string' && f.apiKey.trim()) || (presetOf(f.provider).keyOptional && f.model) ? 'file' : null;
 }
 
 // Key 掩码:仅末 4 位可见,供页面确认当前生效的是哪把 Key;任何接口都不返回完整 Key
@@ -72,29 +102,46 @@ export function keyTail() {
 
 // ---- 页面配置:写仓库外 ai.json(tmp+rename 原子写;保存/清除立即生效,无需重启) ----
 
-// 保存 { apiKey, model };保留文件里已有的 baseUrl / reasoningEffort 高级字段
-// 环境变量已配置时拒绝(写了也不会生效,不如明说)
-export function saveAiConfig({ apiKey, model } = {}) {
+// 保存 { provider, apiKey, model, baseUrl? };保留文件里已有的 reasoningEffort
+// baseUrl:预设提供商不落盘(读时按预设解析);zhipu 保留旧文件自填代理(旧格式兼容);custom 存用户填的
+export function saveAiConfig({ provider, apiKey, model, baseUrl } = {}) {
   if (configSource() === 'env') {
     return { ok: false, reason: 'AI 已通过环境变量 ZHIPU_API_KEY 配置且优先级更高,页面配置不会生效;如需页面配置请先移除该环境变量并重启服务' };
   }
-  const key = typeof apiKey === 'string' ? apiKey.trim() : '';
-  if (!key) return { ok: false, reason: '请输入 API Key' };
-  if (key.length > 200) return { ok: false, reason: 'API Key 过长,请检查是否粘贴了多余内容' };
-  const m = model ? String(model) : DEFAULT_MODEL;
-  if (!MODEL_PRESETS.includes(m)) {
-    return { ok: false, reason: `模型仅支持:${MODEL_PRESETS.join(' / ')}` };
+  if (provider && !PROVIDER_PRESETS.some((p) => p.id === provider)) {
+    return { ok: false, reason: `不支持的提供商:${provider}` };
   }
+  const preset = presetOf(provider || 'zhipu');
+  const key = typeof apiKey === 'string' ? apiKey.trim() : '';
+  if (!key && !preset.keyOptional) return { ok: false, reason: `${preset.label} 需要填写 API Key` };
+  if (key.length > 200) return { ok: false, reason: 'API Key 过长,请检查是否粘贴了多余内容' };
+  const m = typeof model === 'string' ? model.trim() : '';
+  if (!m) return { ok: false, reason: '请填写模型名称' };
+  if (m.length > 100) return { ok: false, reason: '模型名称过长(≤100 字符)' };
+
   const old = readConfigFile();
-  const data = { apiKey: key, model: m };
-  if (old.baseUrl) data.baseUrl = old.baseUrl;
+  let data;
+  if (preset.id === 'custom') {
+    const b = typeof baseUrl === 'string' ? baseUrl.trim().replace(/\/+$/, '') : '';
+    if (!b) return { ok: false, reason: '自定义端点需要填写 Base URL' };
+    if (!/^https?:\/\//i.test(b)) return { ok: false, reason: 'Base URL 必须以 http:// 或 https:// 开头' };
+    if (b.length > 200) return { ok: false, reason: 'Base URL 过长(≤200 字符)' };
+    data = { provider: preset.id, apiKey: key, model: m, baseUrl: b };
+  } else {
+    data = { provider: preset.id, apiKey: key, model: m };
+    // 旧手配文件的 zhipu 自定义代理继续生效;换到其他提供商则丢弃旧的 zhipu 代理
+    if (preset.id === 'zhipu' && typeof old.baseUrl === 'string' && old.baseUrl.trim()) {
+      data.baseUrl = old.baseUrl.trim().replace(/\/+$/, '');
+    }
+  }
   if (old.reasoningEffort) data.reasoningEffort = old.reasoningEffort;
+
   fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
   const tmp = `${CONFIG_PATH}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
   fs.renameSync(tmp, CONFIG_PATH);
   _fileCache = undefined; // 缓存失效 → loadAiConfig 立即读到新值
-  return { ok: true, model: m };
+  return { ok: true, provider: preset.id, model: m };
 }
 
 // 清除配置:删除配置文件;环境变量来源由调用方(路由层)拦截
@@ -115,11 +162,11 @@ export function __resetVerifyThrottleForTest() {
 }
 
 /**
- * 验证 Key 可用性
- * @param param0 { apiKey?, model? } 省略时回落到当前生效配置(已配置用户直接点验证)
+ * 验证连接:任意 OpenAI 兼容端点
+ * @param param0 { apiKey?, model?, baseUrl? } 省略的字段回落到当前生效配置
  * @returns { ok:true, model } | { ok:false, reason }(人话;不回传上游错误原文,防泄密)
  */
-export async function verifyKey({ apiKey, model } = {}) {
+export async function verifyKey({ apiKey, model, baseUrl } = {}) {
   const now = Date.now();
   if (now - lastVerifyAt < 10000) {
     return { ok: false, reason: '验证太频繁,请 10 秒后再试' };
@@ -127,33 +174,38 @@ export async function verifyKey({ apiKey, model } = {}) {
   lastVerifyAt = now;
 
   const cfg = loadAiConfig();
-  const key = (typeof apiKey === 'string' ? apiKey.trim() : '') || cfg?.apiKey;
-  if (!key) return { ok: false, reason: '请先输入 API Key 再验证' };
-  const m = (model && MODEL_PRESETS.includes(model) ? model : null) || cfg?.model || DEFAULT_MODEL;
-  const baseUrl = cfg?.baseUrl || DEFAULT_BASE_URL;
+  const key = (typeof apiKey === 'string' ? apiKey.trim() : '') || (cfg?.apiKey ?? '');
+  const m = (typeof model === 'string' ? model.trim() : '') || (cfg?.model ?? '');
+  const base = (typeof baseUrl === 'string' ? baseUrl.trim().replace(/\/+$/, '') : '') || (cfg?.baseUrl ?? '');
+  if (!m) return { ok: false, reason: '请填写模型名称后再验证' };
+  if (!base) return { ok: false, reason: '请填写 Base URL 后再验证' };
 
   try {
-    const res = await fetch(`${baseUrl}/chat/completions`, {
+    const res = await fetch(`${base}/chat/completions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(key ? { Authorization: `Bearer ${key}` } : {}), // ollama 等本地端点无需 Key
+      },
       body: JSON.stringify({
         model: m,
         messages: [{ role: 'user', content: '请回复:好' }],
-        max_tokens: 256, // 思考型模型无法关闭思考,封顶限制成本;HTTP 200 即视为 Key 可用
+        max_tokens: 256, // 思考型模型无法关闭思考,封顶限制成本;HTTP 200 即视为端点可用
       }),
       signal: AbortSignal.timeout(15000),
     });
     if (res.ok) return { ok: true, model: m };
     if (res.status === 401) return { ok: false, reason: 'Key 无效或已被禁用,请检查后重新粘贴' };
+    if (res.status === 404) return { ok: false, reason: '端点地址或模型名不正确,请检查 Base URL 与模型名' };
     if (res.status === 429) return { ok: false, reason: '触发限流,Key 本身有效,请稍后再试' };
     const body = await res.text().catch(() => '');
-    if (body.includes('1113')) return { ok: false, reason: '账户余额不足,请到智谱平台充值后重试' };
-    if (res.status === 400) return { ok: false, reason: '请求被拒绝:请确认所选模型对该 Key 开放' };
+    if (body.includes('1113')) return { ok: false, reason: '账户余额不足,请到对应平台充值后重试' };
+    if (res.status === 400) return { ok: false, reason: '请求被拒绝:请检查模型名称是否正确、该 Key 是否有权限' };
     return { ok: false, reason: `验证失败(HTTP ${res.status}),请稍后再试` };
   } catch (err) {
     return {
       ok: false,
-      reason: err?.name === 'TimeoutError' ? '验证超时,请稍后再试' : '网络异常,无法连接智谱服务',
+      reason: err?.name === 'TimeoutError' ? '验证超时,请检查端点地址或稍后再试' : '网络异常,无法连接该端点',
     };
   }
 }
@@ -181,7 +233,10 @@ export async function chatCompletion(cfg, messages, tools) {
           messages,
           ...(tools && tools.length ? { tools, tool_choice: 'auto' } : {}),
           temperature: 0.3,
-          ...(cfg.reasoningEffort ? { reasoning_effort: cfg.reasoningEffort } : {}),
+          // reasoning_effort 是 GLM 系参数:仅智谱透传,其他兼容端点不发(避免严格端点拒绝未知参数)
+          ...(cfg.reasoningEffort && (!cfg.provider || cfg.provider === 'zhipu')
+            ? { reasoning_effort: cfg.reasoningEffort }
+            : {}),
         }),
         signal: AbortSignal.timeout(60000),
       });
@@ -227,7 +282,10 @@ export async function chatCompletionStream(cfg, messages, tools, onDelta) {
           stream: true,
           ...(tools && tools.length ? { tools, tool_choice: 'auto' } : {}),
           temperature: 0.3,
-          ...(cfg.reasoningEffort ? { reasoning_effort: cfg.reasoningEffort } : {}),
+          // reasoning_effort 是 GLM 系参数:仅智谱透传,其他兼容端点不发(避免严格端点拒绝未知参数)
+          ...(cfg.reasoningEffort && (!cfg.provider || cfg.provider === 'zhipu')
+            ? { reasoning_effort: cfg.reasoningEffort }
+            : {}),
         }),
         signal: AbortSignal.timeout(180000), // 思考开满 + 多轮生成,总时长放宽
       });

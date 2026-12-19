@@ -77,17 +77,17 @@ npm start        # 启动,http://localhost:8090
 
 ## 启用 AI Investment Agent(可选)
 
-1. 到 [bigmodel.cn](https://bigmodel.cn) 注册并创建 API Key(有免费额度)
-2. **页面配置(推荐)**:点右下角 AI 按钮 → 抽屉右上角 ⚙ 设置 → 粘贴 Key、选模型 → 保存,**立即生效无需重启**;可先点"验证连接"确认 Key 可用(发送一次极小的真实请求)。已配置后同一入口可更换 Key / 换模型 / 清除配置。
+1. 到你选用的模型平台注册并创建 API Key(如 [bigmodel.cn](https://bigmodel.cn) 智谱,有免费额度)
+2. **页面配置(推荐)**:点右下角 AI 按钮 → 抽屉右上角 ⚙ 设置 → 选提供商 → 粘贴 Key、填模型名 → 保存,**立即生效无需重启**;可先点"验证连接"确认可用(发送一次极小的真实请求)。
 3. 手工文件(高级):创建 `C:\Users\<你>\.stock-learning\ai.json`(路径以页面提示为准):
    ```json
-   { "apiKey": "你的Key", "model": "glm-5.3-flash" }
+   { "provider": "zhipu", "apiKey": "你的Key", "model": "glm-5.3-flash" }
    ```
    保存后重启服务。
 
-模型默认 `glm-5.3-flash`(GLM-5 系,能力强、价格约为旗舰 1/10);免费用 `glm-4.7-flash`,最强用 `glm-5.3`。
+**支持 any OpenAI 兼容提供商**(接入设计参考 [pi-ai](https://github.com/earendil-works/pi),取其 OpenAI 兼容协议线):智谱 GLM / Moonshot Kimi / DeepSeek / 阿里 Qwen(百炼)/ OpenRouter / 本地 Ollama(无需 Key)/ 自定义端点(自填 Base URL)。模型名自由填写,预设只给示例提示,填错由"验证连接"实际探测报出。
 
-配置优先级:环境变量 `ZHIPU_API_KEY` > 配置文件(环境变量已配置时,页面会提示"页面配置不生效")。Docker 部署时页面配置写入数据卷 `/data/ai.json`,容器重建不丢;想用环境变量则在 `.env` 填 Key(见 docs/deploy.md)。配置路径可用 `AI_CONFIG_PATH` 环境变量重定向。
+配置优先级:环境变量 `ZHIPU_API_KEY` > 配置文件(环境变量已配置时,页面会提示"页面配置不生效")。Docker 部署时页面配置写入数据卷 `/data/ai.json`,容器重建不丢;配置路径可用 `AI_CONFIG_PATH` 环境变量重定向。
 
 Key 只存在本机,不进项目仓库(页面上的状态接口只返回 Key 尾号掩码,永不回传完整 Key)。AI 只做分析参考、不能替你下单;输出仅供学习,不构成投资建议。
 

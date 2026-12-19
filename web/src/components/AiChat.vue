@@ -1,7 +1,7 @@
 <script setup>
 // AI Investment Agent — 全局浮动入口 + 聊天抽屉:自然语言提问,Agent 自主查数据后给结构化分析卡
 // 监听 window 'ai-ask' 事件(detail.message)供个股页快捷入口预填发送
-import { ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '../api.js';
 
@@ -10,16 +10,27 @@ const open = ref(false);
 const input = ref('');
 const sending = ref(false);
 const messages = ref([]); // {role:'user'|'assistant', text, reply?, streaming?, reasoning?, tools?, thinkOpen?, thinkSecs?}
-const status = ref({ configured: true, configPath: '', model: null, source: null, keyTail: null });
+const status = ref({
+  configured: true, configPath: '', model: null, source: null, keyTail: null,
+  provider: null, providerLabel: null, baseUrl: null, providers: [],
+});
 const listEl = ref(null);
 
-// ---- 页面配置 AI(设置视图:粘贴 Key + 选模型 + 验证连接,保存即生效) ----
+// ---- 页面配置 AI(设置视图:选提供商 → 粘 Key → 填模型名 → 验证连接,保存即生效) ----
 const view = ref('chat'); // 抽屉内视图:chat 聊天 | settings 配置
 const editing = ref(false); // 已配置状态下是否展开表单(更换 Key/换模型)
-const form = ref({ apiKey: '', model: 'glm-5.3-flash' });
+const form = ref({ provider: 'zhipu', apiKey: '', model: '', baseUrl: '' });
 const settingBusy = ref(false);
 const verifying = ref(false);
 const setMsg = ref(null); // { type:'ok'|'err', text }
+
+// 提供商预设:优先用 /api/ai/status 下发的列表(单一事实来源);status 加载前给智谱兜底,避免下拉为空
+const providerOptions = computed(
+  () => status.value.providers?.length
+    ? status.value.providers
+    : [{ id: 'zhipu', label: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', modelHint: 'glm-5.3-flash', keyOptional: false }],
+);
+const activePreset = computed(() => providerOptions.value.find((p) => p.id === form.value.provider));
 
 const CONF_LABEL = { high: '高', medium: '中', low: '低' };
 const DECISION_LABEL = {
@@ -54,8 +65,15 @@ async function loadStatus() {
 
 function openSettings() {
   view.value = 'settings';
-  editing.value = !status.value.configured;
-  form.value.apiKey = '';
+  const st = status.value;
+  const fromFile = st.configured && st.source === 'file';
+  editing.value = !st.configured;
+  form.value = {
+    provider: fromFile ? st.provider || 'zhipu' : 'zhipu',
+    apiKey: '',
+    model: fromFile ? st.model || '' : '',
+    baseUrl: fromFile && st.provider === 'custom' ? st.baseUrl || '' : '',
+  };
   setMsg.value = null;
 }
 
@@ -64,7 +82,12 @@ async function saveConfig() {
   settingBusy.value = true;
   setMsg.value = null;
   try {
-    const r = await api.aiSaveConfig({ apiKey: form.value.apiKey, model: form.value.model });
+    const r = await api.aiSaveConfig({
+      provider: form.value.provider,
+      apiKey: form.value.apiKey.trim() || undefined,
+      model: form.value.model.trim(),
+      baseUrl: form.value.provider === 'custom' ? form.value.baseUrl.trim() : undefined,
+    });
     if (r.ok) {
       setMsg.value = { type: 'ok', text: '✓ 已保存并立即生效,开始提问吧' };
       editing.value = false;
@@ -85,8 +108,10 @@ async function verifyConfig() {
   verifying.value = true;
   setMsg.value = null;
   try {
-    const body = { model: form.value.model };
-    if (form.value.apiKey.trim()) body.apiKey = form.value.apiKey.trim(); // 未填则验证已保存的 Key
+    const body = {}; // 未填的字段由服务端回落到已保存配置
+    if (form.value.apiKey.trim()) body.apiKey = form.value.apiKey.trim();
+    if (form.value.model.trim()) body.model = form.value.model.trim();
+    if (form.value.provider === 'custom' && form.value.baseUrl.trim()) body.baseUrl = form.value.baseUrl.trim();
     const r = await api.aiVerifyConfig(body);
     setMsg.value = r.ok
       ? { type: 'ok', text: `✓ 连接成功,${r.model} 可用` }
@@ -211,7 +236,7 @@ onBeforeUnmount(() => window.removeEventListener('ai-ask', onAsk));
       <header class="chat-head">
         <div>
           <h3>AI Investment Agent</h3>
-          <span class="chat-sub">{{ status.configured ? `模型 ${status.model} · 自主查询你的行情与持仓` : '未配置' }}</span>
+          <span class="chat-sub">{{ status.configured ? `${status.providerLabel ? status.providerLabel + ' · ' : ''}模型 ${status.model} · 自主查询你的行情与持仓` : '未配置' }}</span>
         </div>
         <div class="chat-ops">
           <button
@@ -249,33 +274,58 @@ onBeforeUnmount(() => window.removeEventListener('ai-ask', onAsk));
         </div>
         <template v-else>
           <div v-if="status.configured" class="set-info">
-            <div class="fact"><i>当前模型</i><b>{{ status.model }}</b></div>
-            <div class="fact"><i>Key 尾号</i><b>{{ status.keyTail }}</b></div>
-            <div class="fact"><i>配置来源</i><b>页面配置(本机文件)</b></div>
+            <div class="fact"><i>提供商</i><b>{{ status.providerLabel }}</b></div>
+            <div class="fact"><i>模型</i><b>{{ status.model }}</b></div>
+            <div class="fact"><i>Key</i><b>{{ status.keyTail || '未使用' }}</b></div>
+            <div class="fact"><i>端点</i><b class="mono">{{ status.baseUrl }}</b></div>
             <div class="set-ops">
               <button class="btn btn-ghost btn-sm" @click="editing = !editing">
-                {{ editing ? '收起表单' : '更换 Key / 换模型' }}
+                {{ editing ? '收起表单' : '更换 Key / 换提供商' }}
               </button>
               <button class="btn btn-ghost btn-sm set-danger" @click="clearConfig">清除配置</button>
             </div>
           </div>
           <div v-if="!status.configured || editing" class="set-form">
             <div class="set-row">
-              <label>智谱 API Key(密码框,保存后不再回显)</label>
-              <input
-                v-model="form.apiKey"
-                type="password"
-                placeholder="粘贴 API Key;获取:bigmodel.cn"
-                @keydown.enter="saveConfig"
-              />
+              <label>提供商(OpenAI 兼容)</label>
+              <select v-model="form.provider">
+                <option v-for="p in providerOptions" :key="p.id" :value="p.id">{{ p.label }}</option>
+              </select>
             </div>
             <div class="set-row">
-              <label>模型</label>
-              <select v-model="form.model">
-                <option value="glm-5.3-flash">glm-5.3-flash · 默认,能力强价格低</option>
-                <option value="glm-4.7-flash">glm-4.7-flash · 免费,高峰限流</option>
-                <option value="glm-5.3">glm-5.3 · 最强</option>
-              </select>
+              <label>Base URL{{ form.provider === 'custom' ? '(必填,以 http(s):// 开头)' : '(预设自动带出)' }}</label>
+              <input
+                v-if="form.provider === 'custom'"
+                v-model="form.baseUrl"
+                type="text"
+                placeholder="如 https://api.example.com/v1"
+                @keydown.enter="saveConfig"
+              />
+              <input v-else :value="activePreset?.baseUrl" type="text" readonly class="ro" />
+            </div>
+            <div class="set-row">
+              <label>{{ form.provider === 'custom' ? 'API Key(可选)' : 'API Key(密码框,保存后不再回显)' }}</label>
+              <input
+                v-if="!activePreset?.keyOptional || form.provider === 'custom'"
+                v-model="form.apiKey"
+                type="password"
+                placeholder="粘贴 API Key"
+                @keydown.enter="saveConfig"
+              />
+              <div v-else class="set-note">该提供商无需 API Key,直接填本地模型名即可。</div>
+            </div>
+            <div class="set-row">
+              <label>模型名称(填错没关系,验证连接会实际探测)</label>
+              <input
+                v-model="form.model"
+                type="text"
+                :placeholder="activePreset?.modelHint || '如 gpt-4o-mini'"
+                list="model-hint"
+                @keydown.enter="saveConfig"
+              />
+              <datalist id="model-hint">
+                <option v-if="activePreset?.modelHint" :value="activePreset.modelHint" />
+              </datalist>
             </div>
             <div class="set-ops">
               <button class="btn btn-ghost btn-sm" :disabled="verifying" @click="verifyConfig">
@@ -283,11 +333,11 @@ onBeforeUnmount(() => window.removeEventListener('ai-ask', onAsk));
               </button>
               <button
                 class="btn btn-primary btn-sm"
-                :disabled="settingBusy || !form.apiKey.trim()"
+                :disabled="settingBusy || !form.model.trim() || (!activePreset?.keyOptional && !form.apiKey.trim())"
                 @click="saveConfig"
               >{{ settingBusy ? '保存中…' : '保存' }}</button>
             </div>
-            <p class="set-note">验证连接会发送一次极小的真实请求(几厘成本)确认 Key 可用。</p>
+            <p class="set-note">验证连接会发送一次极小的真实请求(几厘成本)确认 Key / 端点 / 模型可用。</p>
           </div>
           <div v-if="setMsg" class="set-msg" :class="setMsg.type">{{ setMsg.text }}</div>
         </template>
@@ -421,6 +471,8 @@ onBeforeUnmount(() => window.removeEventListener('ai-ask', onAsk));
   padding: 0 12px; font-size: 13px; background: var(--canvas); box-sizing: border-box;
 }
 .set-row input:focus, .set-row select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.set-row input.ro { background: #f4f4f5; color: var(--muted); font-family: var(--font-mono); font-size: 11.5px; }
+.fact b.mono { font-family: var(--font-mono); word-break: break-all; }
 .set-msg { margin-top: 14px; font-size: 12.5px; }
 .set-msg.ok { color: #52c41a; }
 .set-msg.err { color: var(--notice); }

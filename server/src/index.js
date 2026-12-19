@@ -6,7 +6,7 @@ import { market } from './market.js';
 import * as service from './service.js';
 import { summarize, closedTradeRows } from './review.js';
 import { getTerms, listLessons, getLesson } from './content.js';
-import { loadAiConfig, configFilePath, saveAiConfig, clearAiConfig, verifyKey, configSource, keyTail } from './ai/llm.js';
+import { loadAiConfig, configFilePath, saveAiConfig, clearAiConfig, verifyKey, configSource, keyTail, PROVIDER_PRESETS } from './ai/llm.js';
 import { runAgent } from './ai/agent.js';
 import { clearHistory } from './ai/context.js';
 import { createAuth } from './auth.js';
@@ -144,10 +144,15 @@ app.get('/api/ai/status', wrap(async (req, res) => {
   res.json({
     ok: true,
     configured: !!cfg,
+    provider: cfg ? cfg.provider : null,
+    providerLabel: cfg ? cfg.providerLabel : null,
+    baseUrl: cfg ? cfg.baseUrl : null,
     model: cfg ? cfg.model : null,
     configPath: configFilePath(),
     source: configSource(),
     keyTail: cfg ? keyTail() : null, // 仅末 4 位掩码,供页面确认生效的是哪把 Key
+    // 提供商预设下发前端渲染(单一事实来源,前端不硬编码)
+    providers: PROVIDER_PRESETS.map(({ id, label, baseUrl, modelHint, keyOptional }) => ({ id, label, baseUrl, modelHint, keyOptional })),
   });
 }));
 
@@ -181,11 +186,20 @@ app.delete('/api/ai/chat', wrap(async (req, res) => {
 
 // ---- AI 页面配置(Basic Auth 全局保护,公网不可匿名写;密钥永不回传,只回掩码) ----
 app.post('/api/ai/config', wrap(async (req, res) => {
-  res.json(saveAiConfig({ apiKey: req.body?.apiKey, model: req.body?.model }));
+  res.json(saveAiConfig({
+    provider: req.body?.provider,
+    apiKey: req.body?.apiKey,
+    model: req.body?.model,
+    baseUrl: req.body?.baseUrl,
+  }));
 }));
 
 app.post('/api/ai/config/verify', wrap(async (req, res) => {
-  res.json(await verifyKey({ apiKey: req.body?.apiKey, model: req.body?.model }));
+  res.json(await verifyKey({
+    apiKey: req.body?.apiKey,
+    model: req.body?.model,
+    baseUrl: req.body?.baseUrl,
+  }));
 }));
 
 app.delete('/api/ai/config', wrap(async (req, res) => {
