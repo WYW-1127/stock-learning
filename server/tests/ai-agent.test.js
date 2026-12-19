@@ -176,6 +176,26 @@ describe('runAgent 主循环', () => {
     expect(r.reply.suggestion).toContain('拆小');
   });
 
+  it('正文增量实时下发为 answer_delta(无思考模型的唯一可见流;中间轮导语也发,前端负责清)', async () => {
+    chatCompletionStream
+      .mockImplementationOnce(async (_cfg, _messages, _tools, onDelta) => {
+        onDelta({ content: '我先看看' }); // 中间轮导语
+        return toolMsg('get_account', {}, 't1');
+      })
+      .mockImplementationOnce(async (_cfg, _messages, _tools, onDelta) => {
+        onDelta({ reasoning: '思考一下' });
+        onDelta({ content: '综合判断:' });
+        onDelta({ content: '偏向持有。' });
+        return { content: FINAL_JSON };
+      });
+    const events = [];
+    const r = await runAgent('我买的平安银行现在能卖吗?', (ev) => events.push(ev));
+    expect(r.ok).toBe(true);
+    const deltas = events.filter((e) => e.type === 'answer_delta').map((e) => e.text);
+    expect(deltas.join('')).toBe('我先看看综合判断:偏向持有。');
+    expect(events.filter((e) => e.type === 'reasoning').map((e) => e.text)).toEqual(['思考一下']);
+  });
+
   it('工具调用触顶 → 不放弃,基于已查数据强制收尾输出 JSON', async () => {
     let calls = 0;
     chatCompletionStream.mockImplementation(async () => {

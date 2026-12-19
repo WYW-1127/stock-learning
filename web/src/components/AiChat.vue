@@ -150,10 +150,10 @@ async function send(preset) {
   messages.value.push({ role: 'user', text });
   sending.value = true;
   scrollBottom();
-  // 占位消息:思考过程/工具进度流式填充,answer 到达后替换为结构化卡片
+  // 占位消息:思考过程/工具进度/正文草稿流式填充,answer 到达后替换为结构化卡片
   messages.value.push({
     role: 'assistant', streaming: true, reasoning: '', thinkOpen: true,
-    thinkSecs: 0, tools: [], reply: null, text: '', error: false,
+    thinkSecs: 0, tools: [], reply: null, text: '', error: false, draft: '',
   });
   const slot = messages.value[messages.value.length - 1]; // 取代理引用,保证响应式
   const timer = setInterval(() => slot.thinkSecs++, 1000);
@@ -162,7 +162,11 @@ async function send(preset) {
       if (ev.type === 'reasoning') {
         slot.reasoning += ev.text;
         scrollBottom();
+      } else if (ev.type === 'answer_delta') {
+        slot.draft += ev.text; // 正文流式草稿(无思考模型唯一可见流)
+        scrollBottom();
       } else if (ev.type === 'tool') {
+        slot.draft = ''; // 工具出现说明刚才是中间轮导语,清掉不算正文
         slot.tools.push({
           name: ev.name, label: TOOL_LABEL[ev.name] || ev.name,
           detail: toolDetail(ev.args), ok: null,
@@ -174,6 +178,7 @@ async function send(preset) {
         slot.reply = ev.reply;
         slot.streaming = false;
         slot.thinkOpen = false; // 出答案后收起思考过程,可手动展开回看
+        slot.draft = '';
       } else if (ev.type === 'error') {
         slot.text = ev.reason || 'AI 暂不可用';
         slot.error = true;
@@ -181,14 +186,16 @@ async function send(preset) {
       }
     });
     if (slot.streaming) {
-      // 流结束却没收到 answer/error(服务异常中断)
-      slot.text = '连接中断,请重试。';
-      slot.error = true;
+      // 流结束却没收到 answer/error(服务异常中断):有草稿则保留为部分结果
+      slot.text = slot.draft || '连接中断,请重试。';
+      slot.error = !slot.draft;
+      slot.draft = '';
       slot.streaming = false;
     }
   } catch {
-    slot.text = '网络异常,请稍后再试。';
-    slot.error = true;
+    slot.text = slot.draft || '网络异常,请稍后再试。';
+    slot.error = !slot.draft;
+    slot.draft = '';
     slot.streaming = false;
   } finally {
     clearInterval(timer);
@@ -372,6 +379,8 @@ onBeforeUnmount(() => window.removeEventListener('ai-ask', onAsk));
                 <div class="think-text">{{ m.reasoning }}<span v-if="m.streaming && !m.reply" class="caret">▍</span></div>
               </div>
             </div>
+            <!-- 正文流式草稿(answer_delta 实时拼接;answer 到达后由结构化卡片替换) -->
+            <div v-if="m.streaming && m.draft" class="ai-draft">{{ m.draft }}<span class="caret">▍</span></div>
             <!-- 结构化卡片(fallback/error 退化为纯文本) -->
             <template v-if="m.reply && !m.error">
               <div class="ai-head">
@@ -491,6 +500,7 @@ onBeforeUnmount(() => window.removeEventListener('ai-ask', onAsk));
 .msg.user { align-self: flex-end; background: var(--accent); color: #fff; white-space: pre-wrap; }
 .msg.ai { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); }
 .ai-err { color: var(--notice); }
+.ai-draft { font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
 .ai-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .decision { font-size: 12px; font-weight: 700; padding: 1px 10px; border-radius: 10px; background: var(--up-tint); color: var(--up); }
 .decision.sell, .decision.split_sell { background: var(--down-tint); color: var(--down); }

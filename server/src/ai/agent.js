@@ -1,5 +1,5 @@
 // Agent 主循环 — 意图/实体由 LLM 理解,工具由本模块执行:
-// LLM(流式,思考增量经 onEvent 外发)→ tool_calls → 同轮并行执行回填 → 循环(≤12 次工具)
+// LLM(流式,思考增量与正文增量经 onEvent 外发)→ tool_calls → 同轮并行执行回填 → 循环(≤12 次工具)
 // → 最终文本提取校验 JSON(防编造闸门/失败修复重试各1次)→ 落盘历史
 import { loadAiConfig, chatCompletionStream } from './llm.js';
 import { TOOL_SCHEMAS, executeTool } from './tools.js';
@@ -63,6 +63,8 @@ export async function runAgent(message, onEvent) {
       round++;
       const msg = await chatCompletionStream(cfg, messages, TOOL_SCHEMAS, (d) => {
         if (d.reasoning) emit({ type: 'reasoning', round, text: d.reasoning });
+        // 正文增量实时下发:无思考模型(deepseek-chat 等)唯一可见流;中间轮导语由前端在工具事件时清空
+        if (d.content) emit({ type: 'answer_delta', text: d.content });
       });
 
       // 工具调用分支
@@ -145,6 +147,7 @@ export async function runAgent(message, onEvent) {
     });
     const finalMsg = await chatCompletionStream(cfg, messages, undefined, (d) => {
       if (d.reasoning) emit({ type: 'reasoning', round: round + 1, text: d.reasoning });
+      if (d.content) emit({ type: 'answer_delta', text: d.content });
     });
     const rawFinal = extractJson(typeof finalMsg?.content === 'string' ? finalMsg.content : '');
     const checkedFinal = validateReply(rawFinal);
