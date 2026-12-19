@@ -2,7 +2,7 @@
 
 给股票零基础用户的 A 股模拟炒股学习应用:**真实行情**、**完整 A 股交易规则**、**内置自然语言 AI Agent**——用大白话问"我买的平安银行现在能卖吗",它会自主查询你的持仓、实时行情、技术指标和财务基本面,再给出带数据来源的综合分析。零本金风险,配套术语卡、复盘统计与新手课程。
 
-> 状态:v1 + AI Agent + 离线评估体系已交付 · 141 项单测全绿 · Agent 端到端评估(Intent 100% / 幻觉风险 0%,[评估报告](docs/evaluation.md))
+> 状态:v1 + AI Agent + 离线评估体系已交付 · 462 项单测/集成测试全绿 · 4 条本机 Playwright E2E · Agent 端到端评估(Intent 100% / 幻觉风险 0%,[评估报告](docs/evaluation.md))
 
 ## 界面预览
 
@@ -94,9 +94,13 @@ Key 只存在本机,不进项目仓库(页面上的状态接口只返回 Key 尾
 ## 测试与评估
 
 ```bash
-npm test        # 164 项单元测试(vitest):交易引擎纯函数 / Agent 编排逻辑 / SSE 解析 / AI 页面配置 / 评分函数
-npm run eval    # Agent 离线评估(真实 LLM 端到端,约 30-40 分钟)
+npm test               # 462 项单元/集成测试(vitest):后端 348(交易引擎/服务/HTTP 集成/AI Agent/评估 runner)+ 前端 114(费用/格式化/API/store/下单面板/AI 抽屉)
+npm run test:e2e       # 4 条本机 Playwright E2E(真实后端+构建后前端,上游行情进程内模拟;默认用本机 Chrome,不下载浏览器)
+npm run test:coverage  # 本地覆盖率报告(server/coverage、web/coverage,不入库)
+npm run eval           # Agent 离线评估(真实 LLM 端到端,约 30-40 分钟)
 ```
+
+E2E 首次运行前执行一次 `npm --prefix e2e install`(只装 `@playwright/test`,不下载浏览器);默认用本机 Chrome,`E2E_CHANNEL=msedge` 可切 Edge,数据目录为系统临时目录,不碰 `data/`。
 
 最近一次评估基线(2026-09-10,glm-5.3-flash,29 例/31 轮):Intent 识别 100%、实体解析 96.6%、工具选择 89.7%、幻觉风险(未查先答)0%、无效工具调用 0%。完整指标、口径与行为解读见 [docs/evaluation.md](docs/evaluation.md)。
 
@@ -134,6 +138,7 @@ Node.js (Express) · Vue 3 (Vite, Pinia) · klinecharts · 本地 JSON 存储(�
 股票学习/
 ├── server/          # 后端:行情服务、交易引擎(纯函数+单测)、AI Agent、离线评估(evals/)
 ├── web/             # 前端:五个页面(Vue 3)
+├── e2e/             # 本机 Playwright E2E(只留本地,不接 CI;上游行情进程内模拟)
 ├── content/         # 术语表、教程文章
 ├── data/            # 运行时账户数据(git 忽略)
 ├── design/stitch/   # UI 设计稿基准(5 屏)

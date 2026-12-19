@@ -43,7 +43,8 @@ server/evals/
 │   ├── watchlist.json / snapshots.json
 │   └── chat.json     #   运行时生成,不入库(每用例前清空,用例间隔离)
 ├── scoring.mjs       # 评分纯函数(单轮断言 + 指标聚合 + markdown 渲染)
-├── run.mjs           # runner:零侵入复用 runAgent 的 onEvent 收集实际行为
+├── runner.mjs        # 评估 runner 核心(零侵入复用 runAgent 的 onEvent 收集实际行为;依赖可注入,已有单测)
+├── run.mjs           # CLI 薄壳(设 DATA_DIR 指向 fixture、加载真实依赖后调用 runner.mjs)
 └── reports/          # run-*.jsonl(逐轮原始明细)+ summary-*.json/.md(入库,真实证据)
 ```
 
