@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>A 股模拟交易学习系统 · UML 2.x 图集</title>
+<style>
+  :root { color-scheme: light; --ink:#1f2328; --muted:#6b7280; --line:#e5e7eb; --bg:#f6f7f9; --card:#fff; --brand:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:32px; background:var(--bg); color:var(--ink); font-family: "Segoe UI","Microsoft YaHei",system-ui,sans-serif; }
+  header { max-width:1400px; margin:0 auto 24px; }
+  h1 { margin:0 0 6px; font-size:24px; }
+  header p { margin:0; color:var(--muted); font-size:14px; }
+  .grid { max-width:1400px; margin:0 auto; display:grid; grid-template-columns:repeat(auto-fit,minmax(520px,1fr)); gap:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 18px 14px; box-shadow:0 1px 2px rgba(16,24,40,.04); }
+  .card h2 { margin:0 0 4px; font-size:17px; }
+  .card h2 .tag { color:var(--brand); font-weight:600; margin-right:8px; }
+  .card p { margin:0 0 12px; color:var(--muted); font-size:13px; }
+  .card a.img { display:block; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#fff; }
+  .card img { display:block; width:100%; height:auto; }
+  .links { margin-top:10px; display:flex; gap:14px; font-size:13px; }
+  .links a { color:#0b57d0; text-decoration:none; }
+  .links a:hover { text-decoration:underline; }
+  footer { max-width:1400px; margin:22px auto 0; color:var(--muted); font-size:12px; }
+  code { background:#eef0f3; padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>A 股模拟交易学习系统 · UML 2.x 图集</h1>
+  <p>源码在 <code>docs/uml/*.puml</code>；点击图片可查看 SVG 原图。渲染命令：<code>powershell -ExecutionPolicy Bypass -File docs/uml/render.ps1</code></p>
+</header>
+
+<div class="grid">
+  <section class="card">
+    <h2><span class="tag">图 5-1</span>系统用例图</h2>
+    <p>参与者、系统边界、include / extend 关系。</p>
+    <a class="img" href="out/use-case.svg" target="_blank"><img src="out/use-case.png" alt="系统用例图" /></a>
+    <div class="links"><a href="out/use-case.png" target="_blank">PNG</a><a href="out/use-case.svg" target="_blank">SVG</a><a href="use-case.puml" target="_blank">PlantUML 源码</a></div>
+  </section>
+
+  <section class="card">
+    <h2><span class="tag">图 5-2</span>核心业务类图</h2>
+    <p>业务服务层、交易引擎（纯函数）、持久化与数据实体。</p>
+    <a class="img" href="out/class-diagram.svg" target="_blank"><img src="out/class-diagram.png" alt="核心业务类图" /></a>
+    <div class="links"><a href="out/class-diagram.png" target="_blank">PNG</a><a href="out/class-diagram.svg" target="_blank">SVG</a><a href="class-diagram.puml" target="_blank">PlantUML 源码</a></div>
+  </section>
+
+  <section class="card">
+    <h2><span class="tag">图 16-1</span>智能体类图</h2>
+    <p>Agent 编排、LLM 客户端、工具注册、上下文与回复校验。</p>
+    <a class="img" href="out/class-agent.svg" target="_blank"><img src="out/class-agent.png" alt="智能体类图" /></a>
+    <div class="links"><a href="out/class-agent.png" target="_blank">PNG</a><a href="out/class-agent.svg" target="_blank">SVG</a><a href="class-agent.puml" target="_blank">PlantUML 源码</a></div>
+  </section>
+
+  <section class="card">
+    <h2><span class="tag">图 5-3</span>买入下单顺序图</h2>
+    <p>前端 → API → OrderService → 交易引擎 → 原子写，含校验失败分支。</p>
+    <a class="img" href="out/sequence-buy.svg" target="_blank"><img src="out/sequence-buy.png" alt="买入下单顺序图" /></a>
+    <div class="links"><a href="out/sequence-buy.png" target="_blank">PNG</a><a href="out/sequence-buy.svg" target="_blank">SVG</a><a href="sequence-buy.puml" target="_blank">PlantUML 源码</a></div>
+  </section>
+
+  <section class="card">
+    <h2><span class="tag">图 5-4</span>Agent 分析顺序图</h2>
+    <p>SSE 流式、工具调用循环（≤12 轮）、防编造闸门与最终卡片。</p>
+    <a class="img" href="out/sequence-agent.svg" target="_blank"><img src="out/sequence-agent.png" alt="Agent 分析顺序图" /></a>
+    <div class="links"><a href="out/sequence-agent.png" target="_blank">PNG</a><a href="out/sequence-agent.svg" target="_blank">SVG</a><a href="sequence-agent.puml" target="_blank">PlantUML 源码</a></div>
+  </section>
+
+  <section class="card">
+    <h2><span class="tag">图 5-5</span>行情轮询顺序图</h2>
+    <p>5s 轮询、3s 缓存、上游失败降级（保留旧数据 + 横幅）。</p>
+    <a class="img" href="out/sequence-market.svg" target="_blank"><img src="out/sequence-market.png" alt="行情轮询顺序图" /></a>
+    <div class="links"><a href="out/sequence-market.png" target="_blank">PNG</a><a href="out/sequence-market.svg" target="_blank">SVG</a><a href="sequence-market.puml" target="_blank">PlantUML 源码</a></div>
+  </section>
+</div>
+
+<footer>提示：报告里建议使用 PNG（150 DPI）；需要放大或改配色时用 SVG / 修改 .puml 后重新渲染。</footer>
+</body>
+</html>
