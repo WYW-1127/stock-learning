@@ -10,6 +10,7 @@
     "dev:server": "node --watch server/src/index.js",
     "dev:web": "npm --prefix web run dev",
     "test": "npm --prefix server run test && npm --prefix web run test",
+    "test:coverage": "npm --prefix server run test:coverage && npm --prefix web run test:coverage",
     "test:e2e": "npm --prefix web run build && npm --prefix e2e run test"
   }
 }
