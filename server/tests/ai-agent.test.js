@@ -80,6 +80,7 @@ vi.mock('../src/ai/context.js', () => ({
 
 import { runAgent, __resetThrottleForTest } from '../src/ai/agent.js';
 import { chatCompletionStream } from '../src/ai/llm.js';
+import { appendMessage } from '../src/ai/context.js';
 import { executeTool } from '../src/ai/tools.js';
 
 const FINAL_JSON = JSON.stringify(GOOD);
@@ -209,6 +210,47 @@ describe('runAgent 主循环', () => {
     // 收尾提示要求"不要再调用工具"
     const finalPrompt = chatCompletionStream.mock.calls[13][1].at(-1).content;
     expect(finalPrompt).toContain('上限');
+  });
+});
+
+describe('runAgent 会话节流(同进程 10 秒)', () => {
+  it('10 秒内第二次提问被拒:不再请求 LLM、不触发 onEvent、不落盘', async () => {
+    chatCompletionStream.mockResolvedValue({ content: QA_JSON });
+    const first = await runAgent('第一问');
+    expect(first.ok).toBe(true);
+    expect(chatCompletionStream).toHaveBeenCalledTimes(1);
+    expect(appendMessage).toHaveBeenCalledTimes(2); // 仅第一问落盘 user + assistant
+
+    const onEvent = vi.fn();
+    const second = await runAgent('第二问', onEvent);
+    expect(second).toEqual({ ok: false, reason: '问得太快啦,喝口水 10 秒后再问~' });
+    expect(onEvent).not.toHaveBeenCalled();
+    expect(chatCompletionStream).toHaveBeenCalledTimes(1); // 没有再次请求 LLM
+    expect(appendMessage).toHaveBeenCalledTimes(2); // 被拒的提问不写入历史
+  });
+
+  it('窗口从上次受理算起:9999ms 仍拒,满 10000ms 放行;被拒的提问不重置窗口', async () => {
+    const base = 1_800_000_000_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(base);
+    try {
+      chatCompletionStream.mockResolvedValue({ content: QA_JSON });
+      expect((await runAgent('第一问')).ok).toBe(true);
+
+      nowSpy.mockReturnValue(base + 5000);
+      const rejected = await runAgent('太快的一问');
+      expect(rejected).toEqual({ ok: false, reason: '问得太快啦,喝口水 10 秒后再问~' });
+
+      nowSpy.mockReturnValue(base + 9999);
+      expect((await runAgent('差 1ms')).ok).toBe(false);
+      expect(chatCompletionStream).toHaveBeenCalledTimes(1);
+
+      // 被拒的两次不刷新 lastAskAt:距首次受理满 10 秒即放行
+      nowSpy.mockReturnValue(base + 10000);
+      expect((await runAgent('满 10 秒')).ok).toBe(true);
+      expect(chatCompletionStream).toHaveBeenCalledTimes(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });
 

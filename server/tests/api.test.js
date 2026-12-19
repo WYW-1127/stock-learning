@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vites
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const mocks = vi.hoisted(() => ({
   market: {
@@ -627,6 +628,73 @@ describe('AI 配置与对话路由 /api/ai/*', () => {
     expect(r.json).toEqual({ ok: false, reason: '验证太频繁,请 10 秒后再试' });
   });
 
+  // 只拦截发往外部端点的 fetch,本地 127.0.0.1 的真实 HTTP 请求走原 fetch
+  function stubUpstreamFetch(handler) {
+    const real = globalThis.fetch;
+    const calls = [];
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url.startsWith(baseUrl)) return real.call(globalThis, input, init);
+      calls.push({ url, init });
+      return handler(url, init);
+    });
+    return { spy, calls };
+  }
+
+  it('POST /api/ai/config/verify 成功:省略字段回落已保存配置,返回 { ok:true, model },响应不回传 Key', async () => {
+    await post('/api/ai/config', saveBody);
+    const { spy, calls } = stubUpstreamFetch(
+      async () => new Response(JSON.stringify({ choices: [{ message: { content: '好' } }] }), { status: 200 }),
+    );
+    try {
+      const r = await post('/api/ai/config/verify', {});
+      expect(r.status).toBe(200);
+      expect(r.json).toEqual({ ok: true, model: 'deepseek-chat' });
+      expect(r.text).not.toContain(saveBody.apiKey);
+
+      // 真正打到已保存配置的端点,带上 Authorization 与最小请求体
+      expect(calls).toHaveLength(1);
+      expect(calls[0].url).toBe('https://api.deepseek.com/v1/chat/completions');
+      expect(calls[0].init.method).toBe('POST');
+      expect(calls[0].init.headers.Authorization).toBe(`Bearer ${saveBody.apiKey}`);
+      expect(JSON.parse(calls[0].init.body)).toMatchObject({
+        model: 'deepseek-chat', max_tokens: 256,
+        messages: [{ role: 'user', content: '请回复:好' }],
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('POST /api/ai/config/verify 失败映射:401/404/网络异常/无 Key 成功均为 200 + ok:false/true', async () => {
+    let next = async () => new Response('{"error":"auth"}', { status: 401 });
+    const { spy } = stubUpstreamFetch(async () => next());
+    const body = { apiKey: 'sk-bad-12345678', model: 'm', baseUrl: 'https://custom.example/v1' };
+    try {
+      let r = await post('/api/ai/config/verify', body);
+      expect(r.status).toBe(200);
+      expect(r.json).toEqual({ ok: false, reason: 'Key 无效或已被禁用,请检查后重新粘贴' });
+      expect(r.text).not.toContain(body.apiKey);
+
+      __resetVerifyThrottleForTest();
+      next = async () => new Response('{"error":"nf"}', { status: 404 });
+      r = await post('/api/ai/config/verify', body);
+      expect(r.json).toEqual({ ok: false, reason: '端点地址或模型名不正确,请检查 Base URL 与模型名' });
+
+      __resetVerifyThrottleForTest();
+      next = async () => { throw new Error('ECONNREFUSED'); };
+      r = await post('/api/ai/config/verify', body);
+      expect(r.json).toEqual({ ok: false, reason: '网络异常,无法连接该端点' });
+
+      __resetVerifyThrottleForTest();
+      next = async () => new Response('{}', { status: 200 });
+      r = await post('/api/ai/config/verify', { model: 'qwen3', baseUrl: 'http://localhost:11434/v1' }); // 无 Key(ollama 类)也放行
+      expect(r.json).toEqual({ ok: true, model: 'qwen3' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('POST /api/ai/chat stream:true → SSE 按序下发事件与 answer', async () => {
     await post('/api/ai/config', saveBody);
     const reply = { intent: 'sell_analysis', stanceText: '偏向持有' };
@@ -689,5 +757,37 @@ describe('统一错误兜底', () => {
     expect(r.status).toBe(500);
     expect(r.json).toEqual({ ok: false, error: 'internal error' });
     spy.mockRestore();
+  });
+});
+
+describe('静态资源托管与 SPA 回退', () => {
+  const distIndex = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web', 'dist', 'index.html');
+  const hasDist = fs.existsSync(distIndex); // 未执行过前端构建时跳过依赖 dist 的用例
+
+  it('未知 /api/* 路由返回 404,不落 SPA 回退', async () => {
+    const r = await get('/api/not-exists');
+    expect(r.status).toBe(404);
+    expect(r.text).not.toContain('<div id="app">');
+  });
+
+  it.skipIf(!hasDist)('GET / 返回构建后的 index.html;未知前端路由回退到 index.html;静态资源可访问', async () => {
+    const html = fs.readFileSync(distIndex, 'utf8');
+    const root = await get('/');
+    expect(root.status).toBe(200);
+    expect(root.headers.get('content-type')).toContain('text/html');
+    expect(root.text).toContain('<div id="app">');
+
+    // 前端路由深链(如 /stock/sz000001)直接刷新时回退 index.html
+    const spa = await get('/stock/sz000001');
+    expect(spa.status).toBe(200);
+    expect(spa.headers.get('content-type')).toContain('text/html');
+    expect(spa.text).toContain('<div id="app">');
+
+    // index.html 引用的构建产物真实存在于 dist/assets
+    const asset = html.match(/\/assets\/[^"]+\.js/)?.[0];
+    expect(asset).toBeTruthy();
+    const js = await get(asset);
+    expect(js.status).toBe(200);
+    expect(js.headers.get('content-type')).toContain('javascript');
   });
 });
