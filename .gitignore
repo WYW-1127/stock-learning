@@ -5,3 +5,8 @@ web/dist/
 .env
 .zcode/
 server/evals/fixture/chat.json*
+# E2E 运行产物(Playwright 失败上下文/追踪)与覆盖率报告:只留本地,不入库
+e2e/test-results/
+e2e/playwright-report/
+e2e/blob-report/
+coverage/

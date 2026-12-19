@@ -1,0 +1,14 @@
+{
+  "name": "stock-learning-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "本机 Playwright E2E:真实后端+构建后的前端,行情上游在服务端进程内模拟;只留本地,不接 CI",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}
