@@ -1,0 +1,61 @@
+@startuml AI Agent 分析顺序图
+' ============================================================
+' 核心流程：AI Agent 感知-决策-执行-反馈闭环（SSE 流式）
+' 对应课程报告：第 16.2 环境-感知-决策-执行循环 / 16.5 与 OO 系统接口
+' 渲染：java -jar plantuml.jar -tsvg sequence-agent.puml
+' ============================================================
+autonumber
+skinparam sequenceMessageAlign left
+
+actor "学习者" as User
+participant "AiChat\n(前端抽屉)" as UI
+participant "Express API\nPOST /api/ai/chat" as API
+participant "AgentOrchestrator" as AG
+participant "LLMClient" as LLM
+participant "大模型\n(云端 API / Ollama)" as EXT
+participant "ToolRegistry\n(10 个工具)" as TR
+participant "MarketService /\nStore / Indicators" as BIZ
+participant "ContextStore\n(chat.json)" as CTX
+
+User -> UI : 输入"我买的平安银行现在能卖吗？"
+UI -> API : POST {message, stream:true}
+API -> AG : runAgent(message, onEvent)
+AG -> CTX : loadHistory()
+CTX --> AG : 最近会话历史
+AG -> AG : 会话节流检查（同会话 10s）
+AG -> LLM : chatCompletionStream(messages, tools)
+LLM -> EXT : HTTPS 流式请求
+EXT --> LLM : reasoning / tool_calls 增量
+LLM --> AG : onDelta(reasoning)
+AG --> API : event {type:"reasoning"}
+API --> UI : SSE data
+
+loop 工具调用循环（≤12 次，同轮可并行）
+  AG -> TR : executeTool(name, args)
+  TR -> BIZ : 查持仓 / 实时行情 / 技术指标 / 基本面
+  BIZ --> TR : 结构化数据
+  TR --> AG : tool result
+  AG --> API : event {type:"tool", name}
+  API --> UI : SSE data（工具进度）
+  AG -> LLM : 携带工具结果继续推理
+end
+
+AG -> AG : 防编造闸门\n（零工具却带数字 → 打回重查）
+AG -> LLM : 生成最终结构化回答
+LLM --> AG : 正文增量（answer_delta）
+AG --> API : event {type:"answer_delta"}
+API --> UI : SSE data（草稿实时显示）
+
+AG -> CTX : appendMessage(user/assistant)
+AG --> API : event {type:"answer", card, facts}
+API --> UI : SSE data（最终结构化卡片）
+UI --> User : 展示结论 + 数据来源 + 风险提示
+
+note over AG, BIZ
+  感知：用户问题 + 业务数据
+  决策：LLM 选择工具与参数
+  执行：工具查询（只读，不代客下单）
+  反馈：SSE 流式事件 + 结构化卡片
+end note
+
+@enduml

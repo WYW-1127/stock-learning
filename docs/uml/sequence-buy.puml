@@ -1,0 +1,51 @@
+@startuml 买入下单顺序图
+' ============================================================
+' 核心流程：买入股票（前端 → API → 业务层 → 交易引擎 → 持久化）
+' 对应课程报告：第 5 章 顺序图 / 第 9 章 主程序设计
+' 渲染：java -jar plantuml.jar -tsvg sequence-buy.puml
+' ============================================================
+autonumber
+skinparam sequenceMessageAlign left
+
+actor "学习者" as User
+participant "OrderPanel\n(前端组件)" as UI
+participant "Express API\nPOST /api/orders" as API
+participant "OrderService" as SVC
+participant "MarketService" as MKT
+participant "TradingEngine" as ENG
+participant "Store\n(JSON / SQLite)" as ST
+
+User -> UI : 打开个股页，点击"买入"
+UI -> UI : 预填最新价，选择手数
+UI -> UI : 本地预览费用（calcFeesPreview）
+User -> UI : 点击"确认买入"
+
+UI -> API : POST /api/orders\n{symbol, side:"buy", price, qty, note}
+API -> SVC : placeOrder(body)
+SVC -> SVC : 进入内存串行队列\n（防并发写坏账户）
+SVC -> MKT : getQuotes([symbol])
+MKT --> SVC : Quote（最新价/涨跌停）
+
+SVC -> ENG : processOrder({quote, account, positions, input})
+ENG -> ENG : validate()：手数/价格边界/资金
+ENG -> ENG : calcFees()：佣金/过户费
+ENG -> ENG : execute()：扣现金、生成持仓批次、写流水
+ENG --> SVC : {ok:true, trade, account, positions}
+
+SVC -> ST : writeAccount() / writePositions() / addTrade()
+ST -> ST : 临时文件 + rename 原子写\n（写前保留 .bak）
+ST --> SVC : ok
+SVC -> SVC : refreshSnapshot() 记录当日资产
+SVC --> API : {ok:true, trade}
+API --> UI : 200 JSON
+
+UI --> User : 成交回执\n（成交价/数量/费用）
+
+alt 校验失败（资金不足/涨跌停/手数错误）
+  ENG --> SVC : {ok:false, reason}
+  SVC --> API : {ok:false, reason}
+  API --> UI : 200 {ok:false, reason}
+  UI --> User : 人话拒绝提示\n（资金与持仓未受影响）
+end
+
+@enduml

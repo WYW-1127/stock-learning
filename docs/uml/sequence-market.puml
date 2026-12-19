@@ -1,0 +1,36 @@
+@startuml 行情轮询顺序图
+' ============================================================
+' 辅助流程：行情 5s 轮询与降级（缓存 → 上游 → UI 更新）
+' 对应课程报告：第 5 章 顺序图 / 第 8 章 界面设计
+' 渲染：java -jar plantuml.jar -tsvg sequence-market.puml
+' ============================================================
+autonumber
+skinparam sequenceMessageAlign left
+
+participant "MarketStore\n(前端 Pinia)" as MS
+participant "Express API\nGET /api/market/quotes" as API
+participant "MarketService" as MKT
+participant "腾讯行情\nqt.gtimg.cn" as TX
+
+loop 每 5s（页面可见时；隐藏时暂停）
+  MS -> API : GET /api/market/quotes?symbols=...
+  API -> MKT : getQuotes(symbols)
+  alt 缓存命中（3s TTL）
+    MKT --> API : cached quotes
+  else 缓存过期
+    MKT -> TX : GET /q=sh600519,sz000001（GBK）
+    TX --> MKT : 行情报文
+    MKT -> MKT : GBK 解码 / 字段解析 / 涨跌停归一
+    MKT --> API : quotes
+  end
+  API --> MS : {ok:true, quotes}
+  MS -> MS : 更新指数卡 / 自选 / 持仓现价
+end
+
+alt 上游请求失败
+  MKT --> API : throw
+  API --> MS : {ok:false}
+  MS -> MS : 保留旧数据 + 显示降级横幅
+end
+
+@enduml

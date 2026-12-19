@@ -1,0 +1,162 @@
+@startuml 核心类图
+' ============================================================
+' A 股模拟交易学习系统 — UML 2.x 核心业务类图
+' 对应课程报告：第 7 章 核心类与软件架构设计
+' 说明：类名与 server/src 下的模块对应；方法名为真实导出函数/方法。
+' 渲染：java -jar plantuml.jar -tsvg class-diagram.puml
+' ============================================================
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+
+package "业务服务层" {
+  class OrderService {
+    +getStatus()
+    +getAccountOverview()
+    +placeOrder(body)
+    +refreshSnapshot()
+    -orderQueue: Promise
+  }
+  class MarketService {
+    -quoteCache: Map
+    -klineCache: Map
+    -fundamentalsCache: Map
+    +getQuotes(symbols)
+    +getKline(symbol, period, limit)
+    +getMinuteTimeline(symbol)
+    +search(keyword)
+    +getFundamentals(symbol)
+    +getTradingDates(n)
+  }
+  class ReviewService {
+    +summarize(trades)
+    +closedTradeRows(trades)
+    +closeLotDetails(position, qty)
+    +holdingDays(sellDate, lotDetails)
+  }
+  class ContentService {
+    +getTerms()
+    +listLessons()
+    +getLesson(id)
+  }
+}
+
+package "交易引擎（纯函数）" {
+  class TradingEngine {
+    +processOrder(inputs)
+  }
+  class FeeCalculator {
+    +calcFees(amount, side, board)
+  }
+  class OrderValidator {
+    +validate(inputs)
+  }
+  class OrderExecutor {
+    +execute(inputs)
+  }
+  class TradingCalendar {
+    +isTradingDay(date)
+    +inSession(now)
+  }
+}
+
+package "持久化" {
+  class Store {
+    -dataDir: string
+    +init()
+    +readAccount()
+    +writeAccount(account)
+    +readPositions()
+    +writePositions(positions)
+    +addTrade(trade)
+    +getTrades(limit)
+    +readWatchlist()
+    +writeWatchlist(list)
+    +readSnapshots()
+    +writeSnapshots(list)
+    +reset()
+  }
+}
+
+package "数据实体" {
+  class Account {
+    +initialCash: number
+    +cash: number
+    +createdAt: datetime
+  }
+  class Position {
+    +symbol: string
+    +name: string
+    +board: string
+    +lots: Lot[]
+    +totalQty: number
+    +availableQty: number
+    +lockedQty: number
+  }
+  class Lot {
+    +qty: number
+    +date: string
+    +cost: number
+  }
+  class Trade {
+    +id: string
+    +symbol: string
+    +side: 'buy' | 'sell'
+    +price: number
+    +qty: number
+    +amount: number
+    +fees: FeeBreakdown
+    +realizedPnl: number
+    +tradeDate: string
+  }
+  class FeeBreakdown {
+    +commission: number
+    +stampTax: number
+    +transferFee: number
+  }
+  class Snapshot {
+    +date: string
+    +totalAssets: number
+    +cash: number
+    +marketValue: number
+  }
+}
+
+' ---------- 服务层组装 ----------
+OrderService --> TradingEngine
+OrderService --> MarketService
+OrderService --> Store
+OrderService --> ReviewService
+
+' ---------- 引擎内部组合 ----------
+TradingEngine *-- FeeCalculator
+TradingEngine *-- OrderValidator
+TradingEngine *-- OrderExecutor
+TradingEngine *-- TradingCalendar
+
+' ---------- 持久化聚合 ----------
+Store o-- Account
+Store o-- Position
+Store o-- Trade
+Store o-- Snapshot
+Position *-- Lot
+Trade *-- FeeBreakdown
+ReviewService ..> Trade
+
+note right of OrderService
+  下单请求进入内存串行队列，
+  避免并发写坏账户文件。
+end note
+
+note bottom of Store
+  当前实现为本地 JSON 文件（原子写 + .bak）；
+  课程要求可平滑替换为 SQLite，类接口不变。
+end note
+
+note top of TradingEngine
+  纯函数实现，不依赖 Express / 文件系统；
+  vitest 直接单测（费用/校验/成交/日历）。
+end note
+
+@enduml

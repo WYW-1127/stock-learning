@@ -1,0 +1,128 @@
+@startuml Agent 类图
+' ============================================================
+' A 股模拟交易学习系统 — UML 2.x 智能体类图
+' 对应课程报告：第 16.3 知识表示与数据结构 / 16.5 与 OO 系统接口
+' 说明：AgentOrchestrator 复用业务层只读工具，不直接写账户。
+' 渲染：java -jar plantuml.jar -tsvg class-agent.puml
+' ============================================================
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+
+package "Agent 编排层" {
+  class AgentOrchestrator {
+    -MAX_TOOL_ROUNDS: 12
+    -throttleMs: 10000
+    +runAgent(message, onEvent)
+    -loop(messages)
+    -guardAgainstFabrication()
+    -streamAnswer()
+  }
+  class LLMClient {
+    +loadAiConfig()
+    +saveAiConfig(cfg)
+    +verifyKey(cfg)
+    +chatCompletion(cfg, messages, tools)
+    +chatCompletionStream(cfg, messages, tools, onDelta)
+  }
+  class ToolRegistry {
+    +TOOL_SCHEMAS: ToolSchema[]
+    +executeTool(name, args)
+  }
+  class ContextStore {
+    +loadHistory(limit)
+    +appendMessage(role, content)
+    +clearHistory()
+  }
+  class ReplyValidator {
+    +extractJson(text)
+    +validateReply(reply)
+    +fallbackReply(reason)
+  }
+}
+
+package "工具依赖（复用业务层）" {
+  class MarketService {
+    +getQuotes(symbols)
+    +getKline(symbol, period, limit)
+    +search(keyword)
+    +getFundamentals(symbol)
+  }
+  class Store {
+    +readAccount()
+    +readPositions()
+    +getTrades(limit)
+  }
+  class IndicatorCalculator {
+    +calcIndicators(bars)
+    +riskSnapshotFields(ind)
+  }
+}
+
+package "模型与消息" {
+  class LlmConfig {
+    +provider: string
+    +apiKey: string
+    +model: string
+    +baseUrl: string
+  }
+  class ToolSchema {
+    +name: string
+    +description: string
+    +parameters: JSONSchema
+  }
+  class ChatMessage {
+    +role: 'user' | 'assistant' | 'system'
+    +content: string
+    +ts: datetime
+  }
+  class AgentReply {
+    +answer: string
+    +facts: Fact[]
+    +decision: string
+  }
+  class Fact {
+    +label: string
+    +value: string
+    +source: string
+  }
+}
+
+' ---------- 编排依赖 ----------
+AgentOrchestrator --> LLMClient
+AgentOrchestrator --> ToolRegistry
+AgentOrchestrator --> ContextStore
+AgentOrchestrator --> ReplyValidator
+
+' ---------- 工具调用 ----------
+ToolRegistry ..> MarketService : 查行情/K线/基本面
+ToolRegistry ..> Store : 查持仓/流水
+ToolRegistry ..> IndicatorCalculator : 算技术指标
+
+' ---------- 数据 ----------
+ContextStore o-- ChatMessage
+LLMClient ..> LlmConfig
+ToolRegistry o-- ToolSchema
+ReplyValidator ..> AgentReply
+AgentReply o-- Fact
+
+note right of AgentOrchestrator
+  感知：用户问题 + 会话历史 + 工具结果
+  决策：LLM 选择工具与参数（≤12 轮）
+  执行：ToolRegistry 调用只读业务工具
+  反馈：SSE 事件流（reasoning/tool/answer_delta/answer）
+end note
+
+note bottom of ToolRegistry
+  10 个只读工具：搜索/账户/持仓/流水/报价/
+  K 线/指标/基本面/大盘/风险快照。
+  写操作（下单）只由用户在前端确认，Agent 不代客交易。
+end note
+
+note bottom of ReplyValidator
+  防编造闸门：零工具却带具体数字 → 打回重查；
+  仍不查 → 拦截并返回安全提示。
+end note
+
+@enduml

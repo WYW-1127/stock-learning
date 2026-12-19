@@ -1,0 +1,75 @@
+@startuml 用例图
+' ============================================================
+' A 股模拟交易学习系统 — UML 2.x 用例图
+' 对应课程报告：第 4 章 需求分析 / 第 5 章 UML 系统建模
+' 渲染：java -jar plantuml.jar -tsvg use-case.puml
+' ============================================================
+!pragma layout smetana
+left to right direction
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+
+actor "学习者\n(散户/学生)" as User
+actor "行情数据源\n(腾讯/新浪)" as MarketSrc
+actor "大模型服务\n(云端 API / 本地 Ollama)" as LLM
+
+rectangle "A 股模拟交易学习系统" {
+  usecase "查看行情首页\n(三大指数/自选)" as UC1
+  usecase "搜索股票" as UC2
+  usecase "查看个股详情\n(K 线/分时/五档)" as UC3
+  usecase "买入股票" as UC4
+  usecase "卖出股票" as UC5
+  usecase "查看持仓与资产" as UC6
+  usecase "重置模拟账户" as UC7
+  usecase "复盘统计与学习" as UC8
+  usecase "AI 投资分析\n(自然语言问答)" as UC9
+  usecase "配置 AI 提供商" as UC10
+
+  usecase "校验交易规则\n(手数/涨跌停/T+1)" as UC11
+  usecase "计算交易费用" as UC12
+  usecase "按 FIFO 计算盈亏" as UC13
+  usecase "查询实时行情" as UC14
+  usecase "查询持仓/流水" as UC15
+  usecase "计算技术指标" as UC16
+  usecase "查询财务基本面" as UC17
+  usecase "盘后按收盘价成交" as UC18
+}
+
+User --> UC1
+User --> UC2
+User --> UC3
+User --> UC4
+User --> UC5
+User --> UC6
+User --> UC7
+User --> UC8
+User --> UC9
+User --> UC10
+
+' include：必需的子流程
+UC4 ..> UC11 : <<include>>
+UC4 ..> UC12 : <<include>>
+UC5 ..> UC11 : <<include>>
+UC5 ..> UC12 : <<include>>
+UC5 ..> UC13 : <<include>>
+UC9 ..> UC14 : <<include>>
+UC9 ..> UC15 : <<include>>
+UC9 ..> UC16 : <<include>>
+UC9 ..> UC17 : <<include>>
+
+' extend：非开盘时段的可选扩展
+UC18 .> UC4 : <<extend>>
+UC18 .> UC5 : <<extend>>
+
+' 外部系统
+UC1 --> MarketSrc
+UC3 --> MarketSrc
+UC9 --> LLM
+
+note bottom of UC9
+  Agent 通过工具调用与业务系统深度交互：
+  查持仓 → 查行情 → 算指标 → 查基本面 → 综合回答。
+  系统只做分析建议，不代替用户下单（安全边界）。
+end note
+
+@enduml
